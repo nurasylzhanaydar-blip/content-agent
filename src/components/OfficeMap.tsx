@@ -43,6 +43,26 @@ function Building({ dept, office }: { dept: Dept; office: Office }) {
   );
 }
 
+function Hud({ office }: { office: Office }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const working = office.agents.filter((a) => office.status[a.id]?.state === "working").length;
+  const queued = office.tasks.filter((t) => t.status === "queued" || t.status === "running").length;
+  const done = office.tasks.filter((t) => t.status === "done").length;
+  return (
+    <div className="hud">
+      <div className="tile clock"><b>{now.toLocaleTimeString("kk-KZ", { hour: "2-digit", minute: "2-digit" })}</b><span>уақыт</span></div>
+      <div className="tile"><b>{office.agents.length}</b><span>агент</span></div>
+      <div className="tile live"><b>{working}</b><span>жұмыста</span></div>
+      <div className="tile"><b>{queued}</b><span>кезекте</span></div>
+      <div className="tile"><b>{done}</b><span>орындалды</span></div>
+    </div>
+  );
+}
+
 export default function OfficeMap() {
   const [office, setOffice] = useState<Office | null>(null);
   const [state, action, pending] = useActionState<ActionState, FormData>(headAgentAction, {});
@@ -81,7 +101,7 @@ export default function OfficeMap() {
       {(state.ok || state.error) && <div className="reply">{state.error ? "⚠️ " + state.error : state.ok}</div>}
       <div className="stat">{office.stats.hq}</div>
       <form action={rAction} style={{ marginTop: 12 }}>
-        <button type="submit" className="ghost" disabled={rPending} style={{ color: "#facc15", borderColor: "#facc15" }}>
+        <button type="submit" className="ghost" disabled={rPending} style={{ color: "#fbbf24", borderColor: "rgba(251,191,36,.5)" }}>
           {rPending ? "Жасалуда..." : "📊 Есепті қазір алу"}
         </button>
         {(rState.ok || rState.error) && <div className="stat">{rState.ok ?? rState.error}</div>}
@@ -102,6 +122,7 @@ export default function OfficeMap() {
         <div className="city3d-wrap">
           <City3D data={office} onSelect={onSelect} />
           {toggle}
+          <Hud office={office} />
           <div className="city3d-panel hq">
             <h3>🗼 Бәйтерек {baiterek?.state === "working" && <span className="busy">● ойлануда</span>}</h3>
             <p className="about">Бас агент. Тапсырманы жазыңыз, ол бөлімдерге таратады. Ғимаратты бассаңыз, бөлімі ашылады.</p>

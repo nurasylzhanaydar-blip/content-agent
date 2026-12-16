@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Контент агенті",
-  description: "Посттар, контент жоспары және суреттер жасайтын ИИ-агент",
+  title: "ИИ-кеңсе",
+  description: "Өздігінен жұмыс істейтін ИИ-агенттер кеңсесі",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

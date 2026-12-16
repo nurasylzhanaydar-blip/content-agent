@@ -4,6 +4,11 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { AgentDef, AgentStatus, Dept } from "@/lib/agents";
 
@@ -14,97 +19,141 @@ export type CityData = {
   stats: Record<Dept, string>;
 };
 
-/** Where each department stands in the city, its colour and the page it opens. */
-const LAYOUT: Record<Dept, { x: number; z: number; color: number; href: string }> = {
-  hq: { x: 0, z: 0, color: 0xf5f1e6, href: "/" },
-  content: { x: -16, z: -12, color: 0x3b82f6, href: "/content" },
-  support: { x: 16, z: -12, color: 0x10b981, href: "/support" },
-  video: { x: -16, z: 12, color: 0xa855f7, href: "/video" },
-  docs: { x: 16, z: 12, color: 0xf59e0b, href: "/docs" },
+/**
+ * Where each department stands in the city and its colour.
+ * The buildings themselves are Blender models in public/models/<dept>.glb (agents use agent.glb).
+ */
+const LAYOUT: Record<Dept, { x: number; z: number; color: number; scale: number }> = {
+  hq: { x: 0, z: 0, color: 0xfbbf24, scale: 0.75 },
+  content: { x: -32, z: -26, color: 0x3b82f6, scale: 1 },
+  support: { x: 32, z: -26, color: 0x10b981, scale: 1 },
+  video: { x: -32, z: 26, color: 0xa855f7, scale: 1 },
+  docs: { x: 32, z: 26, color: 0xf59e0b, scale: 1 },
 };
+const DEPTS = Object.keys(LAYOUT) as Dept[];
+const BRANCHES = DEPTS.filter((d) => d !== "hq");
 
 const GREEN = new THREE.Color(0x34d399);
 const RED = new THREE.Color(0xf87171);
-const GREY = new THREE.Color(0x94a3b8);
+const IDLE = new THREE.Color(0x7dd3fc);
 
 type AgentMesh = {
   id: string;
   dept: Dept;
   group: THREE.Group;
-  body: THREE.Mesh<THREE.CapsuleGeometry, THREE.MeshStandardMaterial>;
-  ring: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>;
+  robot: THREE.Group;
+  eyes: THREE.MeshStandardMaterial[];
+  ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   label: HTMLDivElement;
-  baseY: number;
   phase: number;
 };
 
-function label(html: string, cls: string): { obj: CSS2DObject; el: HTMLDivElement } {
+function label(cls: string): { obj: CSS2DObject; el: HTMLDivElement } {
   const el = document.createElement("div");
   el.className = cls;
-  el.innerHTML = html;
   return { obj: new CSS2DObject(el), el };
 }
 
-/** A block of offices with lit windows. */
-function officeBlock(w: number, h: number, d: number, color: number): THREE.Group {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.25, transparent: true, opacity: 0.92 }),
-  );
-  body.position.y = h / 2;
-  g.add(body);
-  // Windows: a few rows of small emissive panels on the front and sides.
-  const win = new THREE.MeshBasicMaterial({ color: 0xfff7d6 });
-  const winGeo = new THREE.PlaneGeometry(0.7, 0.5);
-  const rows = Math.floor(h / 1.4);
-  for (let r = 0; r < rows; r++) {
-    for (let c = -1; c <= 1; c++) {
-      if (Math.random() < 0.35) continue;
-      const m = new THREE.Mesh(winGeo, win);
-      m.position.set(c * (w / 3.2), 1 + r * 1.4, d / 2 + 0.01);
-      g.add(m);
-      const s = m.clone();
-      s.rotation.y = Math.PI / 2;
-      s.position.set(w / 2 + 0.01, 1 + r * 1.4, c * (d / 3.2));
-      g.add(s);
-    }
-  }
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.3, d + 0.3), new THREE.MeshStandardMaterial({ color: 0x1f2937 }));
-  roof.position.y = h + 0.15;
-  g.add(roof);
-  return g;
+/** A glowing material that stays bright enough for the bloom pass. */
+function glow(color: number, boost = 2.2) {
+  return new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(boost), toneMapped: false });
 }
 
-/** The head-office tower: a tall white lattice trunk with a golden sphere on top. */
-function tower(): { group: THREE.Group; sphere: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial> } {
-  const g = new THREE.Group();
-  const white = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4, metalness: 0.2 });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.8, 1.2, 24), new THREE.MeshStandardMaterial({ color: 0xcbd5e1 }));
-  base.position.y = 0.6;
-  g.add(base);
-  // Trunk made of several slanted posts that splay out at the top, like branches.
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 15, 8), white);
-    post.position.set(Math.cos(a) * 0.9, 8.5, Math.sin(a) * 0.9);
-    post.rotation.z = Math.cos(a) * -0.08;
-    post.rotation.x = Math.sin(a) * 0.08;
-    g.add(post);
-  }
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.8, 16, 12), white);
-  core.position.y = 9;
-  g.add(core);
-  const cup = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 0.9, 1.6, 16, 1, true), white);
-  cup.position.y = 16.6;
-  g.add(cup);
-  const sphere = new THREE.Mesh(
-    new THREE.SphereGeometry(2.1, 32, 24),
-    new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xb45309, emissiveIntensity: 0.4, metalness: 0.8, roughness: 0.25 }),
+/** Night sky: a gradient dome with stars. */
+function sky(scene: THREE.Scene) {
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(380, 32, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        top: { value: new THREE.Color(0x02050d) },
+        mid: { value: new THREE.Color(0x0a1733) },
+        horizon: { value: new THREE.Color(0x2a1f4d) },
+      },
+      vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+      fragmentShader:
+        "uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; varying vec3 vP;" +
+        "void main(){ float h = clamp(vP.y,0.0,1.0); vec3 c = mix(horizon, mid, smoothstep(0.0,0.18,h)); c = mix(c, top, smoothstep(0.18,0.75,h)); gl_FragColor = vec4(c,1.0); }",
+    }),
   );
-  sphere.position.y = 19;
-  g.add(sphere);
-  return { group: g, sphere };
+  scene.add(dome);
+  const n = 1400;
+  const pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const u = Math.random() * Math.PI * 2;
+    const v = 0.08 + Math.random() * 0.9;
+    const r = 340;
+    pos.set([r * Math.cos(u) * Math.sqrt(1 - v * v), r * v, r * Math.sin(u) * Math.sqrt(1 - v * v)], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfe3ff, size: 1.3, sizeAttenuation: false, transparent: true, opacity: 0.8, fog: false })));
+}
+
+/** Ground, glowing avenues from the tower to each department and a ring road. */
+function city(scene: THREE.Scene) {
+  const ground = new THREE.Mesh(
+    new THREE.CircleGeometry(240, 64),
+    new THREE.MeshStandardMaterial({ color: 0x0a1422, roughness: 0.55, metalness: 0.4 }),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  const grid = new THREE.GridHelper(240, 60, 0x1b3350, 0x12233a);
+  const gm = grid.material as THREE.Material;
+  gm.transparent = true;
+  gm.opacity = 0.35;
+  grid.position.y = 0.02;
+  scene.add(grid);
+
+  const asphalt = new THREE.MeshStandardMaterial({ color: 0x111c2b, roughness: 0.4, metalness: 0.5 });
+  for (const d of BRANCHES) {
+    const { x, z, color } = LAYOUT[d];
+    const dist = Math.hypot(x, z);
+    const start = 19;
+    const end = dist - 9;
+    const len = end - start;
+    const angle = Math.atan2(x, z);
+    const road = new THREE.Group();
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(6, len), asphalt);
+    surface.rotation.x = -Math.PI / 2;
+    surface.receiveShadow = true;
+    road.add(surface);
+    for (const side of [-1, 1]) {
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, len), glow(color, 1.6));
+      edge.position.set(side * 3, 0.05, 0);
+      road.add(edge);
+    }
+    road.rotation.y = angle;
+    const mid = (start + end) / 2;
+    road.position.set(Math.sin(angle) * mid, 0.04, Math.cos(angle) * mid);
+    scene.add(road);
+  }
+  const ring = new THREE.Mesh(new THREE.RingGeometry(15.5, 19, 96), asphalt);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.03;
+  ring.receiveShadow = true;
+  scene.add(ring);
+  for (const r of [15.5, 19]) {
+    const line = new THREE.Mesh(new THREE.TorusGeometry(r, 0.08, 6, 128), glow(0x67e8f9, 1.4));
+    line.rotation.x = -Math.PI / 2;
+    line.position.y = 0.06;
+    scene.add(line);
+  }
+}
+
+/** Simple stand-in shown until (or if) a Blender model cannot be loaded. */
+function placeholder(dept: Dept): THREE.Object3D {
+  const h = dept === "hq" ? 30 : 16;
+  const m = new THREE.Mesh(
+    dept === "hq" ? new THREE.CylinderGeometry(1.5, 3, h, 16) : new THREE.BoxGeometry(9, h, 8),
+    new THREE.MeshStandardMaterial({ color: LAYOUT[dept].color, metalness: 0.6, roughness: 0.2, transparent: true, opacity: 0.35 }),
+  );
+  m.position.y = h / 2;
+  return m;
 }
 
 export default function City3D({ data, onSelect }: { data: CityData | null; onSelect?: (dept: Dept) => void }) {
@@ -121,13 +170,16 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     } catch {
       host.innerHTML = '<p style="color:#cbd5e1;padding:24px">3D көрініс бұл компьютерде ашылмады (WebGL жоқ).</p>';
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    const dpr = Math.min(window.devicePixelRatio, 1.5);
+    renderer.setPixelRatio(dpr);
     renderer.setSize(width(), height());
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(renderer.domElement);
@@ -138,197 +190,252 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
     host.appendChild(labels.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b1622);
-    scene.fog = new THREE.Fog(0x0b1622, 70, 140);
+    scene.fog = new THREE.FogExp2(0x0b1630, 0.0055);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.35;
 
-    const camera = new THREE.PerspectiveCamera(42, width() / height(), 0.1, 400);
-    camera.position.set(45, 42, 46);
+    const camera = new THREE.PerspectiveCamera(38, width() / height(), 0.5, 900);
+    camera.position.set(0, 66, 112);
 
     const controls = new OrbitControls(camera, labels.domElement);
-    controls.target.set(5, 4, -4);
+    controls.target.set(15, 6, 4);
     controls.enableDamping = true;
     controls.autoRotate = true;
-    controls.autoRotateSpeed = 0.35;
-    controls.maxPolarAngle = Math.PI / 2.15;
-    controls.minDistance = 25;
-    controls.maxDistance = 110;
+    controls.autoRotateSpeed = 0.25;
+    controls.maxPolarAngle = Math.PI / 2.12;
+    controls.minDistance = 30;
+    controls.maxDistance = 190;
     controls.addEventListener("start", () => (controls.autoRotate = false));
 
-    scene.add(new THREE.HemisphereLight(0xbcd7ff, 0x0b1622, 0.9));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(30, 50, 20);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45 });
-    scene.add(sun);
+    scene.add(new THREE.HemisphereLight(0x9ec5ff, 0x0b1020, 0.55));
+    const moon = new THREE.DirectionalLight(0xc7dcff, 1.2);
+    moon.position.set(-50, 90, 40);
+    moon.castShadow = true;
+    moon.shadow.mapSize.set(2048, 2048);
+    moon.shadow.bias = -0.0004;
+    Object.assign(moon.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 260 });
+    scene.add(moon);
+    const warm = new THREE.PointLight(0xffb347, 260, 60, 2);
+    warm.position.set(0, 30, 0);
+    scene.add(warm);
 
-    // Ground, streets and plazas.
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x13202e }));
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    scene.add(ground);
-    const grid = new THREE.GridHelper(200, 100, 0x1e3a52, 0x172a3b);
-    (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.5;
-    grid.position.y = 0.01;
-    scene.add(grid);
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x1f2d3d });
-    for (const d of ["content", "support", "video", "docs"] as Dept[]) {
-      const { x, z } = LAYOUT[d];
-      const len = Math.hypot(x, z);
-      const road = new THREE.Mesh(new THREE.PlaneGeometry(2.4, len), roadMat);
-      road.rotation.x = -Math.PI / 2;
-      road.rotation.z = -Math.atan2(x, z);
-      road.position.set(x / 2, 0.02, z / 2);
-      scene.add(road);
-    }
+    sky(scene);
+    city(scene);
 
-    // Buildings and their plazas, clickable.
+    // Post-processing: bloom makes the neon strips, screens and the golden sphere glow.
+    const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(Math.min(dpr, 1.25));
+    composer.setSize(width(), height());
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(width(), height()), 0.55, 0.4, 0.92));
+    composer.addPass(new OutputPass());
+
+    // Buildings: Blender models, clickable, each with a floating label.
+    const loader = new GLTFLoader();
     const clickable: { mesh: THREE.Object3D; dept: Dept }[] = [];
-    const deptLabels: Partial<Record<Dept, HTMLDivElement>> = {};
-    const SIZES: Record<Exclude<Dept, "hq">, [number, number, number]> = {
-      content: [7, 9, 6],
-      support: [6, 7, 6],
-      video: [7, 6, 7],
-      docs: [6, 8, 6],
-    };
-    let sphere: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial> | null = null;
-    for (const dept of Object.keys(LAYOUT) as Dept[]) {
-      const { x, z, color } = LAYOUT[dept];
-      const plaza = new THREE.Mesh(
-        new THREE.CylinderGeometry(dept === "hq" ? 7 : 8, dept === "hq" ? 7 : 8, 0.25, 40),
-        new THREE.MeshStandardMaterial({ color: dept === "hq" ? 0x334155 : 0x1e293b }),
-      );
-      plaza.position.set(x, 0.12, z);
-      plaza.receiveShadow = true;
-      scene.add(plaza);
+    const deptLabels: Partial<Record<Dept, { el: HTMLDivElement; obj: CSS2DObject }>> = {};
+    const beacons: THREE.Mesh[] = [];
+    let hqSphere: THREE.Object3D | null = null;
+    let disposed = false;
 
-      let b: THREE.Group;
-      let top: number;
-      if (dept === "hq") {
-        const t = tower();
-        b = t.group;
-        sphere = t.sphere;
-        top = 22.5;
-      } else {
-        const [w, h, d] = SIZES[dept];
-        b = officeBlock(w, h, d, color);
-        b.position.set(-1.2, 0, -1.5);
-        top = h + 2;
-      }
+    for (const dept of DEPTS) {
+      const { x, z, scale, color } = LAYOUT[dept];
       const holder = new THREE.Group();
-      holder.add(b);
-      holder.position.set(x, 0.25, z);
-      holder.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true;
-      });
+      holder.position.set(x, 0, z);
+      const stand = placeholder(dept);
+      holder.add(stand);
       scene.add(holder);
       clickable.push({ mesh: holder, dept });
-      swapInModel(holder, dept);
 
-      const l = label("", "city3d-dept");
-      l.obj.position.set(x, top, z);
+      const l = label("city3d-dept");
+      l.obj.position.set(x, dept === "hq" ? 38 : 26, z);
       scene.add(l.obj);
       l.el.addEventListener("click", () => onSelect?.(dept));
-      deptLabels[dept] = l.el;
-    }
+      deptLabels[dept] = l;
 
-    // A Blender model in public/models/<dept>.glb (hq, content, support, video, docs) replaces the built-in building.
-    const loader = new GLTFLoader();
-    function swapInModel(holder: THREE.Group, dept: Dept) {
-      const url = `/models/${dept}.glb`;
-      fetch(url, { method: "HEAD" })
-        .then((r) => {
-          if (!r.ok || !(r.headers.get("content-type") ?? "").includes("model")) return;
-          loader.load(url, (gltf) => {
-            const model = gltf.scene;
-            model.traverse((o) => {
-              if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true;
-            });
-            // Fit the model to roughly the size of the built-in building.
-            const box = new THREE.Box3().setFromObject(model);
-            const size = box.getSize(new THREE.Vector3());
-            const target = dept === "hq" ? 22 : 9;
-            model.scale.setScalar(target / Math.max(size.y, 0.001));
-            const fitted = new THREE.Box3().setFromObject(model);
-            model.position.y -= fitted.min.y;
-            holder.clear();
-            holder.add(model);
+      // A soft pool of light under each department in its colour.
+      const pool = new THREE.Mesh(
+        new THREE.CircleGeometry(dept === "hq" ? 16 : 13, 48),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.05, depthWrite: false }),
+      );
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(x, 0.05, z);
+      scene.add(pool);
+
+      loader.load(
+        `/models/${dept}.glb`,
+        (gltf) => {
+          if (disposed) return;
+          const model = gltf.scene;
+          model.scale.setScalar(scale);
+          model.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh) return;
+            m.castShadow = true;
+            m.receiveShadow = true;
+            // Blender's emission strengths are tuned for Eevee; tame them so only the neon really glows.
+            const mat = m.material as THREE.MeshStandardMaterial;
+            if (mat.emissiveIntensity > 1) mat.emissiveIntensity = Math.min(mat.emissiveIntensity, 3) * 0.6;
+            else if (mat.emissiveIntensity > 0) mat.emissiveIntensity *= 0.5;
+            if (o.name.startsWith("HQ_Sphere")) hqSphere = o;
           });
-        })
-        .catch(() => {});
+          holder.remove(stand);
+          holder.add(model);
+          const box = new THREE.Box3().setFromObject(model);
+          l.obj.position.y = box.max.y + 3;
+          // A beam of light from the roof that pulses while the department works.
+          if (dept !== "hq") {
+            const beam = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.25, 1.4, 60, 16, 1, true),
+              new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+            );
+            beam.position.set(x, box.max.y + 30, z);
+            beam.visible = false;
+            beam.userData.dept = dept;
+            scene.add(beam);
+            beacons.push(beam);
+          }
+        },
+        undefined,
+        () => {
+          /* keep the stand-in */
+        },
+      );
     }
 
-    // Agents: little figures standing on each plaza.
+    // Agents: Blender robots hovering around their department, tinted in its colour.
     const agents: AgentMesh[] = [];
-    const capsule = new THREE.CapsuleGeometry(0.45, 0.8, 4, 10);
-    const head = new THREE.SphereGeometry(0.38, 16, 12);
-    const ringGeo = new THREE.TorusGeometry(0.85, 0.07, 8, 32);
+    const ringGeo = new THREE.RingGeometry(0.95, 1.2, 40);
+    let robotTemplate: THREE.Group | null = null;
+    let robotFailed = false;
+    const pendingRobots: AgentMesh[] = [];
+    const capsuleRobot = (a: AgentMesh) => {
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.6, 1.2, 4, 12), new THREE.MeshStandardMaterial({ color: LAYOUT[a.dept].color }));
+      body.position.y = 1.4;
+      a.robot.add(body);
+    };
+    const dressRobot = (a: AgentMesh) => {
+      if (!robotTemplate) return;
+      const r = robotTemplate.clone(true);
+      const tint = new THREE.Color(LAYOUT[a.dept].color);
+      r.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.castShadow = true;
+        const mat = m.material as THREE.MeshStandardMaterial;
+        if (mat.name === "AIO_agent_body") {
+          const c = mat.clone();
+          c.color.copy(new THREE.Color(0xf1f5f9).lerp(tint, 0.55));
+          m.material = c;
+        } else if (mat.name === "AIO_agent_eye") {
+          const c = mat.clone();
+          m.material = c;
+          a.eyes.push(c);
+        }
+      });
+      r.scale.setScalar(1.5);
+      a.robot.clear();
+      a.robot.add(r);
+    };
+    loader.load(
+      "/models/agent.glb",
+      (gltf) => {
+        if (disposed) return;
+        robotTemplate = gltf.scene;
+        pendingRobots.splice(0).forEach(dressRobot);
+        if (dataRef.current) sync(dataRef.current);
+      },
+      undefined,
+      () => {
+        robotFailed = true;
+        pendingRobots.splice(0).forEach(capsuleRobot);
+      },
+    );
+
     const placeAgents = (defs: AgentDef[]) => {
       const byDept = new Map<Dept, AgentDef[]>();
       for (const a of defs) byDept.set(a.dept, [...(byDept.get(a.dept) ?? []), a]);
       for (const [dept, list] of byDept) {
-        const { x, z, color } = LAYOUT[dept];
+        const { x, z } = LAYOUT[dept];
+        const toCenter = Math.atan2(-z, -x);
         list.forEach((a, i) => {
-          const angle = dept === "hq" ? Math.PI * 0.25 : Math.PI * 0.15 + (i / Math.max(list.length, 1)) * Math.PI * 0.9;
-          const r = dept === "hq" ? 5 : 5.6;
-          const ax = x + Math.cos(angle) * r;
-          const az = z + Math.sin(angle) * r;
+          let ax: number, az: number;
+          if (dept === "hq") {
+            const ang = Math.PI * 0.25 + (i - (list.length - 1) / 2) * 0.25;
+            ax = Math.cos(ang) * 13;
+            az = Math.sin(ang) * 13;
+          } else {
+            // In an arc on the side of the building that faces the tower.
+            const spread = 1.3;
+            const ang = toCenter + (list.length === 1 ? 0 : (i / (list.length - 1) - 0.5) * spread);
+            ax = x + Math.cos(ang) * 11.5;
+            az = z + Math.sin(ang) * 11.5;
+          }
           const group = new THREE.Group();
-          const body = new THREE.Mesh(capsule, new THREE.MeshStandardMaterial({ color: dept === "hq" ? 0xfbbf24 : color, roughness: 0.5 }));
-          body.position.y = 0.85;
-          body.castShadow = true;
-          group.add(body);
-          const h = new THREE.Mesh(head, new THREE.MeshStandardMaterial({ color: 0xf1d3b3 }));
-          h.position.y = 1.9;
-          group.add(h);
-          const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: GREY, transparent: true, opacity: 0.9 }));
+          group.position.set(ax, 0, az);
+          if (dept === "hq") group.lookAt(ax * 3, 0, az * 3);
+          else group.lookAt(0, 0, 0);
+          const robot = new THREE.Group();
+          group.add(robot);
+          const ring = new THREE.Mesh(
+            ringGeo,
+            new THREE.MeshBasicMaterial({ color: IDLE.clone(), transparent: true, opacity: 0.9, toneMapped: false, side: THREE.DoubleSide }),
+          );
           ring.rotation.x = -Math.PI / 2;
-          ring.position.y = 0.3;
+          ring.position.y = 0.08;
           group.add(ring);
-          group.position.set(ax, 0.25, az);
-          group.lookAt(x, 0.25, z);
-          scene.add(group);
-          const l = label("", "city3d-agent");
-          l.obj.position.set(0, 2.9, 0);
+          const l = label("city3d-agent");
+          l.obj.position.set(0, 4.6, 0);
           group.add(l.obj);
-          agents.push({ id: a.id, dept, group, body, ring, label: l.el, baseY: 0.25, phase: Math.random() * Math.PI * 2 });
+          scene.add(group);
+          const am: AgentMesh = { id: a.id, dept, group, robot, eyes: [], ring, label: l.el, phase: Math.random() * Math.PI * 2 };
+          agents.push(am);
+          if (robotTemplate) dressRobot(am);
+          else if (robotFailed) capsuleRobot(am);
+          else pendingRobots.push(am);
         });
       }
     };
 
-    // Data packets flying between the tower and busy departments.
+    // Light packets flying between the tower and busy departments.
     const packets: { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; speed: number }[] = [];
-    const packetGeo = new THREE.SphereGeometry(0.28, 10, 8);
+    const packetGeo = new THREE.SphereGeometry(0.45, 12, 10);
     const spawnPacket = (dept: Dept) => {
       const { x, z, color } = LAYOUT[dept];
       const out = Math.random() < 0.5;
-      const a = new THREE.Vector3(0, 1.2, 0);
-      const b = new THREE.Vector3(x, 1.2, z);
-      const mesh = new THREE.Mesh(packetGeo, new THREE.MeshBasicMaterial({ color }));
+      const a = new THREE.Vector3(0, 26, 0);
+      const b = new THREE.Vector3(x, 14, z);
+      const mesh = new THREE.Mesh(packetGeo, glow(color, 3));
       scene.add(mesh);
-      packets.push({ mesh, from: out ? a : b, to: out ? b : a, t: 0, speed: 0.25 + Math.random() * 0.2 });
+      packets.push({ mesh, from: out ? a : b, to: out ? b : a, t: 0, speed: 0.35 + Math.random() * 0.2 });
     };
 
-    const sync = (d: CityData) => {
+    function sync(d: CityData) {
       if (agents.length === 0) placeAgents(d.agents);
       for (const dep of d.departments) {
-        const el = deptLabels[dep.id];
-        if (!el) continue;
+        const l = deptLabels[dep.id];
+        if (!l) continue;
         const busy = d.agents.filter((a) => a.dept === dep.id && d.status[a.id]?.state === "working").length;
-        el.innerHTML = `<b>${dep.icon} ${dep.name}</b>${busy ? ` <span class="busy">● ${busy} жұмыста</span>` : ""}<small>${d.stats[dep.id] ?? ""}</small>`;
+        l.el.style.setProperty("--accent", `#${LAYOUT[dep.id].color.toString(16).padStart(6, "0")}`);
+        l.el.innerHTML = `<b>${dep.icon} ${dep.name}</b>${busy ? ` <span class="busy">● ${busy} жұмыста</span>` : ""}<small>${d.stats[dep.id] ?? ""}</small>`;
       }
       for (const a of agents) {
         const def = d.agents.find((x) => x.id === a.id);
         const s = d.status[a.id];
         const state = s?.state ?? "idle";
-        a.ring.material.color.copy(state === "working" ? GREEN : state === "error" ? RED : GREY);
-        a.body.material.emissive.setHex(state === "working" ? 0x0f5132 : 0x000000);
+        const c = state === "working" ? GREEN : state === "error" ? RED : IDLE;
+        a.ring.material.color.copy(c).multiplyScalar(state === "idle" ? 0.8 : 2);
+        for (const e of a.eyes) e.emissive.copy(c);
         a.label.className = `city3d-agent ${state}`;
-        a.label.innerHTML = state === "idle" ? `${def?.avatar ?? ""}` : `${def?.avatar ?? ""} ${def?.name ?? a.id}${state === "working" && s?.task ? `<small>${s.task.slice(0, 48)}</small>` : ""}`;
+        a.label.innerHTML =
+          state === "idle"
+            ? `${def?.avatar ?? ""}`
+            : `${def?.avatar ?? ""} ${def?.name ?? a.id}${state === "working" && s?.task ? `<small>${s.task.slice(0, 48)}</small>` : ""}`;
         a.label.title = def?.name ?? a.id;
       }
-    };
+    }
     sceneRef.current = { sync };
     if (dataRef.current) sync(dataRef.current);
 
@@ -361,52 +468,62 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
       camera.aspect = width() / height();
       camera.updateProjectionMatrix();
       renderer.setSize(width(), height());
+      composer.setSize(width(), height());
       labels.setSize(width(), height());
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(host);
 
-    const clock = new THREE.Clock();
+    const timer = new THREE.Timer();
     let lastSpawn = 0;
     let frame = 0;
-    const tick = () => {
+    const tick = (now?: number) => {
       frame = requestAnimationFrame(tick);
       if (document.hidden) return;
-      const dt = Math.min(clock.getDelta(), 0.1);
-      const t = clock.elapsedTime;
+      timer.update(now);
+      const dt = Math.min(timer.getDelta(), 0.1);
+      const t = timer.getElapsed();
       controls.update();
-      if (sphere) sphere.rotation.y += dt * 0.3;
+      if (hqSphere) hqSphere.rotation.y += dt * 0.25;
+      warm.intensity = 240 + Math.sin(t * 1.5) * 50;
 
       const d = dataRef.current;
+      const busyDept = (dep: Dept) => !!d && d.agents.some((a) => a.dept === dep && d.status[a.id]?.state === "working");
       for (const a of agents) {
         const working = d?.status[a.id]?.state === "working";
-        a.group.position.y = a.baseY + (working ? Math.abs(Math.sin(t * 5 + a.phase)) * 0.45 : 0);
-        a.ring.scale.setScalar(working ? 1 + Math.sin(t * 4 + a.phase) * 0.15 : 1);
+        a.robot.position.y = 0.35 + Math.sin(t * (working ? 6 : 1.6) + a.phase) * (working ? 0.35 : 0.15);
+        a.robot.rotation.y = working ? Math.sin(t * 2 + a.phase) * 0.6 : 0;
+        a.ring.scale.setScalar(working ? 1 + Math.sin(t * 5 + a.phase) * 0.18 : 1);
       }
-      // A new packet every ~0.7 s along the road of each busy department.
-      if (d && t - lastSpawn > 0.7) {
+      for (const b of beacons) {
+        const m = b.material as THREE.MeshBasicMaterial;
+        const target = busyDept(b.userData.dept as Dept) ? 0.18 + Math.sin(t * 3) * 0.06 : 0;
+        m.opacity += (target - m.opacity) * Math.min(1, dt * 3);
+        b.visible = m.opacity > 0.005;
+      }
+      // A new packet every ~0.6 s for each busy department.
+      if (d && t - lastSpawn > 0.6) {
         lastSpawn = t;
-        for (const dep of ["content", "support", "video", "docs"] as Dept[]) {
-          if (d.agents.some((a) => a.dept === dep && d.status[a.id]?.state === "working")) spawnPacket(dep);
-        }
+        for (const dep of BRANCHES) if (busyDept(dep)) spawnPacket(dep);
       }
       for (let i = packets.length - 1; i >= 0; i--) {
         const p = packets[i];
         p.t += dt * p.speed;
         p.mesh.position.lerpVectors(p.from, p.to, p.t);
-        p.mesh.position.y = 1.2 + Math.sin(p.t * Math.PI) * 3;
+        p.mesh.position.y += Math.sin(p.t * Math.PI) * 12;
         if (p.t >= 1) {
           scene.remove(p.mesh);
           (p.mesh.material as THREE.Material).dispose();
           packets.splice(i, 1);
         }
       }
-      renderer.render(scene, camera);
+      composer.render();
       labels.render(scene, camera);
     };
     tick();
 
     return () => {
+      disposed = true;
       cancelAnimationFrame(frame);
       ro.disconnect();
       controls.dispose();
@@ -420,6 +537,9 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
           (Array.isArray(mat) ? mat : [mat]).forEach((x) => x.dispose());
         }
       });
+      envTex.dispose();
+      pmrem.dispose();
+      composer.dispose();
       renderer.dispose();
       host.innerHTML = "";
       sceneRef.current = null;
