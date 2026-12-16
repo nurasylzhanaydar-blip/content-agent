@@ -158,11 +158,13 @@ function placeholder(dept: Dept): THREE.Object3D {
   return m;
 }
 
-export default function City3D({ data, onSelect, lite = false, onSlow }: { data: CityData | null; onSelect?: (dept: Dept) => void; lite?: boolean; onSlow?: () => void }) {
+export default function City3D({ data, onSelect, lite = false, onSlow, focus = null }: { data: CityData | null; onSelect?: (dept: Dept) => void; lite?: boolean; onSlow?: () => void; focus?: Dept | null }) {
   const mount = useRef<HTMLDivElement>(null);
   const dataRef = useRef<CityData | null>(null);
   dataRef.current = data;
-  const sceneRef = useRef<{ sync: (d: CityData) => void } | null>(null);
+  const sceneRef = useRef<{ sync: (d: CityData) => void; fly: (d: Dept | null) => void } | null>(null);
+  const focusRef = useRef<Dept | null>(focus);
+  focusRef.current = focus;
 
   useEffect(() => {
     const host = mount.current;
@@ -202,14 +204,35 @@ export default function City3D({ data, onSelect, lite = false, onSlow }: { data:
     camera.position.set(0, 66, 112);
 
     const controls = new OrbitControls(camera, labels.domElement);
-    controls.target.set(15, 6, 4);
+    controls.target.set(0, 6, 0);
     controls.enableDamping = true;
     controls.autoRotate = true;
     controls.autoRotateSpeed = 0.25;
     controls.maxPolarAngle = Math.PI / 2.12;
-    controls.minDistance = 30;
-    controls.maxDistance = 190;
-    controls.addEventListener("start", () => (controls.autoRotate = false));
+    controls.minDistance = 12;
+    controls.maxDistance = 220;
+    controls.zoomSpeed = 1.2;
+    // Camera flight: to a building (orbit 360° around it) or back to the whole city.
+    let goal: { target: THREE.Vector3; cam: THREE.Vector3 } | null = null;
+    controls.addEventListener("start", () => {
+      controls.autoRotate = false;
+      goal = null;
+    });
+    function fly(dept: Dept | null) {
+      if (!dept) {
+        goal = { target: new THREE.Vector3(0, 6, 0), cam: new THREE.Vector3(0, 66, 112) };
+        controls.autoRotateSpeed = 0.25;
+      } else {
+        const { x, z } = LAYOUT[dept];
+        const out = new THREE.Vector2(x, z);
+        if (out.lengthSq() < 1) out.set(0, 1);
+        out.normalize();
+        const near = dept === "hq" ? 62 : 44;
+        goal = { target: new THREE.Vector3(x, dept === "hq" ? 16 : 10, z), cam: new THREE.Vector3(x + out.x * near, dept === "hq" ? 34 : 24, z + out.y * near) };
+        controls.autoRotateSpeed = 0.8;
+      }
+      controls.autoRotate = true;
+    }
 
     scene.add(new THREE.HemisphereLight(0x9ec5ff, 0x0b1020, 0.55));
     const moon = new THREE.DirectionalLight(0xc7dcff, 1.2);
@@ -254,7 +277,7 @@ export default function City3D({ data, onSelect, lite = false, onSlow }: { data:
       const l = label("city3d-dept");
       l.obj.position.set(x, dept === "hq" ? 38 : 26, z);
       scene.add(l.obj);
-      l.el.addEventListener("click", () => onSelect?.(dept));
+      l.el.dataset.dept = dept;
       deptLabels[dept] = l;
 
       // A soft pool of light under each department in its colour.
@@ -447,7 +470,8 @@ export default function City3D({ data, onSelect, lite = false, onSlow }: { data:
         a.label.title = def?.name ?? a.id;
       }
     }
-    sceneRef.current = { sync };
+    sceneRef.current = { sync, fly };
+    if (focusRef.current) fly(focusRef.current);
     if (dataRef.current) sync(dataRef.current);
 
     // Clicking a building opens its department.
@@ -457,6 +481,9 @@ export default function City3D({ data, onSelect, lite = false, onSlow }: { data:
     const onDown = (e: PointerEvent) => (downAt = { x: e.clientX, y: e.clientY });
     const onUp = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return; // it was a drag
+      // The orbit controls capture the pointer, so find a clicked label by position.
+      const tag = document.elementsFromPoint(e.clientX, e.clientY).map((el) => el.closest<HTMLElement>("[data-dept]")).find(Boolean);
+      if (tag?.dataset.dept) return onSelect?.(tag.dataset.dept as Dept);
       const rect = labels.domElement.getBoundingClientRect();
       pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       ray.setFromCamera(pointer, camera);
@@ -504,6 +531,12 @@ export default function City3D({ data, onSelect, lite = false, onSlow }: { data:
           if (probeTime / probeFrames > 1 / 28) onSlow?.();
           probeFrames = -1;
         }
+      }
+      if (goal) {
+        const k = Math.min(1, dt * 2.2);
+        controls.target.lerp(goal.target, k);
+        camera.position.lerp(goal.cam, k);
+        if (camera.position.distanceTo(goal.cam) < 0.3) goal = null;
       }
       controls.update();
       if (hqSphere) hqSphere.rotation.y += dt * 0.25;
@@ -571,6 +604,10 @@ export default function City3D({ data, onSelect, lite = false, onSlow }: { data:
   useEffect(() => {
     if (data) sceneRef.current?.sync(data);
   }, [data]);
+
+  useEffect(() => {
+    sceneRef.current?.fly(focus);
+  }, [focus]);
 
   return <div ref={mount} className="city3d" />;
 }

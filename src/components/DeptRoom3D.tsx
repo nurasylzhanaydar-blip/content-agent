@@ -70,15 +70,20 @@ export default function DeptRoom3D({ dept, data, lite = false }: { dept: Dept; d
     scene.environmentIntensity = 0.3;
 
     const camera = new THREE.PerspectiveCamera(40, W() / H(), 0.3, 200);
-    camera.position.set(0, 9.5, 23);
+    // The camera stands inside the room: drag to look around 360°.
+    camera.fov = 62;
+    camera.updateProjectionMatrix();
+    camera.position.set(0, 7.5, 12.5);
     const controls = new OrbitControls(camera, labels.domElement);
-    controls.target.set(0, 4, -3);
+    controls.target.set(0, 3.2, 2);
     controls.enableDamping = true;
-    controls.minDistance = 12;
-    controls.maxDistance = 45;
-    controls.maxPolarAngle = Math.PI / 2.2;
-    controls.minAzimuthAngle = -Math.PI / 3;
-    controls.maxAzimuthAngle = Math.PI / 3;
+    controls.minDistance = 3;
+    controls.maxDistance = 11.5;
+    controls.minPolarAngle = 0.45;
+    controls.maxPolarAngle = Math.PI / 2.05;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = 0.35;
+    controls.addEventListener("start", () => (controls.autoRotate = false));
 
     scene.add(new THREE.HemisphereLight(0xbfd6ff, 0x0b1020, 0.6));
     const key = new THREE.DirectionalLight(0xffffff, 1.4);
@@ -90,9 +95,12 @@ export default function DeptRoom3D({ dept, data, lite = false }: { dept: Dept; d
     const accent = new THREE.PointLight(color, 120, 30, 2);
     accent.position.set(0, 8, -6);
     scene.add(accent);
+    const fill = new THREE.PointLight(0xdbeafe, 90, 34, 2);
+    fill.position.set(0, 10, 10);
+    scene.add(fill);
 
     // Room: glossy floor, back wall with a neon line, a big wall screen, ceiling light panels.
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(46, 30), new THREE.MeshStandardMaterial({ color: 0x0d1626, roughness: 0.25, metalness: 0.6 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(46, 34), new THREE.MeshStandardMaterial({ color: 0x0d1626, roughness: 0.25, metalness: 0.6 }));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     scene.add(floor);
@@ -105,10 +113,16 @@ export default function DeptRoom3D({ dept, data, lite = false }: { dept: Dept; d
     back.receiveShadow = true;
     scene.add(back);
     for (const side of [-1, 1]) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 16, 22), wallMat);
-      wall.position.set(side * 23, 8, 0);
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 16, 28), wallMat);
+      wall.position.set(side * 23, 8, 2);
       scene.add(wall);
     }
+    const front = new THREE.Mesh(new THREE.BoxGeometry(46, 16, 0.4), wallMat);
+    front.position.set(0, 8, 16);
+    scene.add(front);
+    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(46, 0.3, 28), wallMat);
+    ceiling.position.set(0, 12.6, 2);
+    scene.add(ceiling);
     const neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.2), toneMapped: false });
     const line = new THREE.Mesh(new THREE.BoxGeometry(44, 0.12, 0.1), neon);
     line.position.set(0, 0.9, -10.75);
@@ -116,6 +130,16 @@ export default function DeptRoom3D({ dept, data, lite = false }: { dept: Dept; d
     const line2 = line.clone();
     line2.position.y = 11.2;
     scene.add(line2);
+    for (const y of [0.9, 11.2]) {
+      const f = line.clone();
+      f.position.set(0, y, 15.75);
+      scene.add(f);
+      for (const side of [-1, 1]) {
+        const sl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 27), neon);
+        sl.position.set(side * 22.75, y, 2);
+        scene.add(sl);
+      }
+    }
     const wallScreen = new THREE.Mesh(new THREE.PlaneGeometry(16, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.18) }));
     wallScreen.position.set(0, 8, -10.7);
     scene.add(wallScreen);

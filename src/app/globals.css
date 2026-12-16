@@ -163,3 +163,24 @@ header.top .nav a.home3d.active { box-shadow: 0 0 0 2px rgba(255,255,255,.35), 0
 .dots i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes dotpulse { 0%, 100% { opacity: 0.2; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-2px); } }
 @media (max-width: 700px) { .room3d { height: 55vh; } .room-board { width: 260px; } .room-card { width: 130px; font-size: 0.65rem; } }
+
+/* ---- Full-screen 3D (city and rooms): no boxes, the scene is the page ---- */
+.city3d-wrap.full, .room-wrap { width: 100vw; margin-left: calc(50% - 50vw); margin-top: -24px; border-radius: 0; border: 0; box-shadow: none; }
+.city3d-wrap.full .city3d { height: calc(100vh - 62px); min-height: 480px; }
+.room-wrap .room3d { height: calc(100vh - 62px); min-height: 460px; border-radius: 0; border: 0; box-shadow: none; }
+.orbit-hint { position: absolute; bottom: 18px; right: 18px; z-index: 2; padding: 6px 12px; border-radius: 99px; font-size: 12px; color: #cbd5e1; background: rgba(8,15,30,.55); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.08); pointer-events: none; }
+.room-wrap .orbit-hint { bottom: 14px; }
+.city3d-panel .back-btn { padding: 5px 10px; font-size: 12px; margin-bottom: 10px; box-shadow: none; }
+.city3d-panel.dept { border-color: rgba(125,211,252,.35); max-height: calc(100% - 140px); overflow: auto; }
+.dept-agents { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.dept-agent { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.06); }
+.dept-agent .av { font-size: 20px; }
+.dept-agent .tx { display: flex; flex-direction: column; min-width: 0; }
+.dept-agent b { font-size: 13px; }
+.dept-agent small { font-size: 11px; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.dept-agent.working { border-color: rgba(52,211,153,.6); box-shadow: 0 0 14px rgba(52,211,153,.25); }
+.dept-agent.working small { color: #6ee7b7; }
+.dept-agent.error small { color: #fca5a5; }
+.enter-btn { width: 100%; margin-top: 12px; padding: 12px; font-size: 15px; font-weight: 700; }
+@media (max-width: 760px) { .city3d-wrap.full .city3d, .room-wrap .room3d { height: 70vh; } .orbit-hint { display: none; } }
+html, body { overflow-x: clip; }

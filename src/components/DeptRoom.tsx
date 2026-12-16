@@ -32,7 +32,8 @@ export default function DeptRoom({ dept }: { dept: Dept }) {
   return (
     <section className="room-wrap">
       <DeptRoom3D dept={dept} data={data} lite={lite} />
-      <a className="room-back" href="/">← 🏙 3D кеңсеге қайту</a>
+      <a className="room-back" href="/">← 🏙 Қалаға шығу</a>
+      <div className="orbit-hint">🖱 Тартып 360° айналдыру · дөңгелекпен жақындату</div>
     </section>
   );
 }

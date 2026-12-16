@@ -45,6 +45,32 @@ function Building({ dept, office }: { dept: Dept; office: Office }) {
   );
 }
 
+function DeptPanel({ dept, office, onBack, onEnter }: { dept: Dept; office: Office; onBack: () => void; onEnter: () => void }) {
+  const d = office.departments.find((x) => x.id === dept)!;
+  const mine = office.agents.filter((a) => a.dept === dept);
+  return (
+    <div className={`city3d-panel dept ${dept}`}>
+      <button type="button" className="ghost back-btn" onClick={onBack}>← Бүкіл қала</button>
+      <h3>{d.icon} {d.name}</h3>
+      <p className="about">{d.about}</p>
+      <div className="dept-agents">
+        {mine.map((a) => {
+          const s = office.status[a.id];
+          const st = s?.state ?? "idle";
+          return (
+            <div key={a.id} className={`dept-agent ${st}`}>
+              <span className="av">{a.avatar}</span>
+              <span className="tx"><b>{a.name}</b><small>{st === "working" ? s.task : st === "error" ? "⚠️ " + s.task : "бос · " + a.role}</small></span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="stat">{office.stats[dept]}</div>
+      <button type="button" className="enter-btn" onClick={onEnter}>🚪 Кеңсеге кіру</button>
+    </div>
+  );
+}
+
 function Hud({ office }: { office: Office }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -78,7 +104,8 @@ export default function OfficeMap() {
   }, []);
   const onSlow = useCallback(() => toggleLite(true), [toggleLite]);
   const router = useRouter();
-  const onSelect = useCallback((d: Dept) => d !== "hq" && router.push(HREF[d]), [router]);
+  const [focus, setFocus] = useState<Dept | null>(null);
+  const onSelect = useCallback((d: Dept) => setFocus(d), []);
 
   useEffect(() => {
     let alive = true;
@@ -134,15 +161,21 @@ export default function OfficeMap() {
   if (view === "3d") {
     return (
       <>
-        <div className="city3d-wrap">
-          <City3D data={office} onSelect={onSelect} lite={lite} onSlow={onSlow} />
+        <div className="city3d-wrap full">
+          <City3D data={office} onSelect={onSelect} lite={lite} onSlow={onSlow} focus={focus} />
           {toggle}
           <Hud office={office} />
-          <div className="city3d-panel hq">
-            <h3>🗼 Бәйтерек {baiterek?.state === "working" && <span className="busy">● ойлануда</span>}</h3>
-            <p className="about">Бас агент. Тапсырманы жазыңыз, ол бөлімдерге таратады. Ғимаратты бассаңыз, бөлімі ашылады.</p>
-            {command}
-          </div>
+          {focus && focus !== "hq" ? (
+            <DeptPanel dept={focus} office={office} onBack={() => setFocus(null)} onEnter={() => router.push(HREF[focus])} />
+          ) : (
+            <div className="city3d-panel hq">
+              {focus === "hq" && <button type="button" className="ghost back-btn" onClick={() => setFocus(null)}>← Бүкіл қала</button>}
+              <h3>🗼 Бәйтерек {baiterek?.state === "working" && <span className="busy">● ойлануда</span>}</h3>
+              <p className="about">Бас агент. Тапсырманы жазыңыз, ол бөлімдерге таратады. Ғимаратты бассаңыз, камера соған ұшады, 360° айналдырып көресіз.</p>
+              {command}
+            </div>
+          )}
+          <div className="orbit-hint">🖱 Тартып 360° айналдыру · дөңгелекпен жақындату · оң батырмамен жылжыту</div>
         </div>
         <TaskFeed office={office} />
       </>
