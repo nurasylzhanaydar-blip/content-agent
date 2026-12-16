@@ -46,7 +46,12 @@ npm start              # http://localhost:3000
    docker build -t content-agent .
    docker run -d --restart unless-stopped -p 3000:3000 --env-file .env -v content-agent-data:/app/data content-agent
    ```
-2. **Офистегі компьютер**: ұйқы режимін өшіріп, `npm start` (немесе `pm2 start npm -- start`) арқылы үнемі қосулы ұстаңыз.
+2. **Офистегі компьютер (Windows)**:
+   1. [Node.js 22 LTS](https://nodejs.org) және [Git](https://git-scm.com) орнатыңыз.
+   2. `git clone https://github.com/nurasylzhanaydar-blip/content-agent` және `.env` файлын толтырыңыз (`INSECURE_COOKIES=1` қосыңыз).
+   3. `start-windows.bat` файлын екі рет басыңыз. Браузерде `http://localhost:3000` ашылады, офистегі басқа компьютерлерден `http://<осы компьютердің IP>:3000`.
+   4. Ұйқы режимін өшіріңіз: Параметрлер → Жүйе → Қуат → «Ұйқы режимі: ешқашан».
+   5. Компьютер қайта қосылғанда агент өзі іске қосылуы үшін: Task Scheduler → Create Basic Task → «When the computer starts» → `start-windows.bat`.
 
 Деректер (брендтер, посттар, суреттер) `data/` қалтасында SQLite базасында сақталады. Осы қалтаның көшірмесін жасап тұрыңыз.
 
