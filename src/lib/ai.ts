@@ -5,7 +5,14 @@ import type { Brand } from "./db";
 
 const CLAUDE_MODEL = "claude-opus-5-5";
 // Free tier in Google AI Studio. "gemini-flash-latest" always points to the current Flash model.
-const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-flash-latest";
+// Tried in order: when one model is overloaded or out of free quota, the next one is used.
+const GEMINI_MODELS = [
+  process.env.GEMINI_MODEL || "gemini-flash-latest",
+  ...(process.env.GEMINI_FALLBACK_MODELS ?? "gemini-flash-lite-latest")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean),
+].filter((m, i, all) => all.indexOf(m) === i);
 
 /** Which text provider is in use: AI_PROVIDER if set, otherwise whichever key exists (Claude first). */
 export function aiProvider(): "claude" | "gemini" | null {
@@ -116,31 +123,71 @@ async function parse<T extends z.ZodType>(schema: T, prompt: string, maxTokens =
   return response.parsed_output as z.infer<T>;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Calls Gemini, retrying a busy model (503/500) with backoff and moving on to the
+ * next model in GEMINI_MODELS when one is overloaded, out of quota (429) or missing (404).
+ */
+async function callGemini(key: string, body: string): Promise<Response> {
+  let lastStatus = 0;
+  for (const model of GEMINI_MODELS) {
+    for (const wait of [0, 3000, 8000]) {
+      if (wait) await sleep(wait);
+      let res: Response;
+      try {
+        res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+            body,
+            signal: AbortSignal.timeout(120_000),
+          },
+        );
+      } catch {
+        lastStatus = -1; // network error or timeout: retry
+        continue;
+      }
+      if (res.ok) return res;
+      lastStatus = res.status;
+      if (res.status === 500 || res.status === 503) continue; // busy: retry same model
+      if (res.status === 429 || res.status === 404) break; // quota or unknown model: next model
+      if (res.status === 400 || res.status === 403) {
+        const text = await res.text();
+        if (/API key|API_KEY|PERMISSION_DENIED/i.test(text)) {
+          throw new Error("Gemini кілті жарамсыз. .env файлындағы GEMINI_API_KEY мәнін тексеріңіз.");
+        }
+        if (/location|region|country/i.test(text)) {
+          throw new Error("Gemini сіздің аймағыңызда қолжетімсіз болып тұр.");
+        }
+        throw new Error(`Gemini сұранысты қабылдамады (${res.status}).`);
+      }
+      break;
+    }
+  }
+  if (lastStatus === 429) {
+    throw new Error("Gemini тегін лимиті бітті. Біраз күтіп қайталаңыз. Күндік лимит Алматы уақытымен шамамен таңғы 13:00-де жаңарады.");
+  }
+  if (lastStatus === -1) throw new Error("Gemini-ге қосылу мүмкін болмады. Интернетті тексеріп, қайталаңыз.");
+  throw new Error("Gemini қазір тым жүктеулі. Бірнеше минуттан кейін қайталап көріңіз.");
+}
+
 async function parseGemini<T extends z.ZodType>(schema: T, prompt: string, maxTokens: number): Promise<z.infer<T>> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY орнатылмаған (.env файлын қараңыз).");
   const jsonSchema = z.toJSONSchema(schema);
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: `${prompt}\n\nReturn only JSON matching this JSON Schema:\n${JSON.stringify(jsonSchema)}` }],
-          },
-        ],
-        generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxTokens },
-      }),
-    },
-  );
-  if (res.status === 429) {
-    throw new Error("Gemini тегін лимиті бітті. Біраз күтіп, қайталап көріңіз (күндік лимит Тынық мұхит уақытымен түн ортасында жаңарады).");
-  }
-  if (!res.ok) throw new Error(`Gemini қатесі (${res.status}): ${(await res.text()).slice(0, 300)}`);
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: SYSTEM }] },
+    contents: [
+      {
+        role: "user",
+        parts: [{ text: `${prompt}\n\nReturn only JSON matching this JSON Schema:\n${JSON.stringify(jsonSchema)}` }],
+      },
+    ],
+    generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxTokens },
+  });
+  const res = await callGemini(key, body);
   const json = (await res.json()) as {
     candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
   };
