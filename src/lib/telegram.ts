@@ -27,7 +27,8 @@ export async function publishToTelegram(chatId: string, text: string, image: str
   if (file) {
     const form = new FormData();
     form.set("chat_id", chatId);
-    form.set("photo", new Blob([fs.readFileSync(file)], { type: "image/png" }), "image.png");
+    const jpg = file.endsWith(".jpg");
+    form.set("photo", new Blob([fs.readFileSync(file)], { type: jpg ? "image/jpeg" : "image/png" }), jpg ? "image.jpg" : "image.png");
     if (text.length <= CAPTION_LIMIT) {
       form.set("caption", text);
       await call("sendPhoto", form);

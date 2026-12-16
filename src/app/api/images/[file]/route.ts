@@ -7,6 +7,6 @@ export async function GET(_: Request, { params }: { params: Promise<{ file: stri
   const full = imagePath((await params).file);
   if (!full) return new Response("Not found", { status: 404 });
   return new Response(new Uint8Array(fs.readFileSync(full)), {
-    headers: { "Content-Type": "image/png", "Cache-Control": "private, max-age=31536000, immutable" },
+    headers: { "Content-Type": full.endsWith(".jpg") ? "image/jpeg" : "image/png", "Cache-Control": "private, max-age=31536000, immutable" },
   });
 }

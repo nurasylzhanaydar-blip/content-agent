@@ -3,7 +3,8 @@ import Header from "@/components/Header";
 import PostCard from "@/components/PostCard";
 import { requireAuth } from "@/lib/auth";
 import { getBrands, getPendingReview, getRecentRuns } from "@/lib/db";
-import { imagesEnabled } from "@/lib/images";
+import { imagesEnabled, imageProvider } from "@/lib/images";
+import { aiProvider } from "@/lib/ai";
 import { telegramEnabled } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
@@ -18,8 +19,10 @@ export default async function Home() {
     <>
       <Header />
       <main>
-        {!process.env.ANTHROPIC_API_KEY && (
-          <div className="card msg-err">ANTHROPIC_API_KEY орнатылмаған: агент мәтін жаза алмайды. .env файлын қараңыз.</div>
+        {!aiProvider() && (
+          <div className="card msg-err">
+            ИИ кілті орнатылмаған: агент мәтін жаза алмайды. .env файлына GEMINI_API_KEY (тегін) немесе ANTHROPIC_API_KEY жазыңыз.
+          </div>
         )}
         <div className="grid">
           <section className="card">
@@ -38,7 +41,7 @@ export default async function Home() {
           <section className="card">
             <h2>Агенттің түнгі жұмысы</h2>
             <p className="muted">
-              Сурет: {imagesEnabled() ? "қосулы" : "өшірулі (OPENAI_API_KEY жоқ)"} · Telegram:{" "}
+              Мәтін: {aiProvider() === "claude" ? "Claude" : aiProvider() === "gemini" ? "Gemini (тегін)" : "кілт жоқ"} · Сурет: {imagesEnabled() ? (imageProvider() === "openai" ? "OpenAI" : "Pollinations (тегін)") : "өшірулі"} · Telegram:{" "}
               {telegramEnabled() ? "қосулы" : "өшірулі (TELEGRAM_BOT_TOKEN жоқ)"}
             </p>
             <table>

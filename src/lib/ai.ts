@@ -3,7 +3,18 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { Brand } from "./db";
 
-const MODEL = "claude-opus-5-5";
+const CLAUDE_MODEL = "claude-opus-5-5";
+// Free tier in Google AI Studio. "gemini-flash-latest" always points to the current Flash model.
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-flash-latest";
+
+/** Which text provider is in use: AI_PROVIDER if set, otherwise whichever key exists (Claude first). */
+export function aiProvider(): "claude" | "gemini" | null {
+  const forced = process.env.AI_PROVIDER?.toLowerCase();
+  if (forced === "claude" || forced === "gemini") return forced;
+  if (process.env.ANTHROPIC_API_KEY) return "claude";
+  if (process.env.GEMINI_API_KEY) return "gemini";
+  return null;
+}
 
 let client: Anthropic | null = null;
 function getClient() {
@@ -78,9 +89,14 @@ const PlanSchema = z.object({
 });
 export type PlanItem = z.infer<typeof PlanSchema>["items"][number];
 
-async function parse<T extends z.ZodType>(schema: T, prompt: string, maxTokens = 16000) {
+async function parse<T extends z.ZodType>(schema: T, prompt: string, maxTokens = 16000): Promise<z.infer<T>> {
+  const provider = aiProvider();
+  if (provider === "gemini") return parseGemini(schema, prompt, maxTokens);
+  if (provider !== "claude") {
+    throw new Error("ИИ кілті орнатылмаған: .env файлына GEMINI_API_KEY (тегін) немесе ANTHROPIC_API_KEY жазыңыз.");
+  }
   const response = await getClient().beta.messages.parse({
-    model: MODEL,
+    model: CLAUDE_MODEL,
     max_tokens: maxTokens,
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
@@ -98,6 +114,48 @@ async function parse<T extends z.ZodType>(schema: T, prompt: string, maxTokens =
     throw new Error("Модель жауабын оқу мүмкін болмады. Қайталап көріңіз.");
   }
   return response.parsed_output as z.infer<T>;
+}
+
+async function parseGemini<T extends z.ZodType>(schema: T, prompt: string, maxTokens: number): Promise<z.infer<T>> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("GEMINI_API_KEY орнатылмаған (.env файлын қараңыз).");
+  const jsonSchema = z.toJSONSchema(schema);
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM }] },
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: `${prompt}\n\nReturn only JSON matching this JSON Schema:\n${JSON.stringify(jsonSchema)}` }],
+          },
+        ],
+        generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxTokens },
+      }),
+    },
+  );
+  if (res.status === 429) {
+    throw new Error("Gemini тегін лимиті бітті. Біраз күтіп, қайталап көріңіз (күндік лимит Тынық мұхит уақытымен түн ортасында жаңарады).");
+  }
+  if (!res.ok) throw new Error(`Gemini қатесі (${res.status}): ${(await res.text()).slice(0, 300)}`);
+  const json = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+  };
+  const cand = json.candidates?.[0];
+  if (cand?.finishReason === "MAX_TOKENS") throw new Error("Жауап тым ұзын болып кетті. Аз пост сұраңыз.");
+  const text = cand?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+  let data: unknown;
+  try {
+    data = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+  } catch {
+    throw new Error("Модель жауабын оқу мүмкін болмады. Қайталап көріңіз.");
+  }
+  const parsed = schema.safeParse(data);
+  if (!parsed.success) throw new Error("Модель жауабы күтілген форматта емес. Қайталап көріңіз.");
+  return parsed.data;
 }
 
 export async function generatePosts(opts: {

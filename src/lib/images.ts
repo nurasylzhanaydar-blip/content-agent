@@ -4,8 +4,32 @@ import crypto from "node:crypto";
 
 export const IMAGE_DIR = path.join(process.cwd(), "data", "images");
 
+/** IMAGE_PROVIDER: "openai" (paid, needs OPENAI_API_KEY), "pollinations" (free, no key) or "none". */
+export function imageProvider(): "openai" | "pollinations" | "none" {
+  const forced = process.env.IMAGE_PROVIDER?.toLowerCase();
+  if (forced === "openai" || forced === "pollinations" || forced === "none") return forced;
+  return process.env.OPENAI_API_KEY ? "openai" : "pollinations";
+}
+
 export function imagesEnabled() {
-  return Boolean(process.env.OPENAI_API_KEY);
+  return imageProvider() !== "none";
+}
+
+function save(bytes: Buffer, ext: "png" | "jpg"): string {
+  fs.mkdirSync(IMAGE_DIR, { recursive: true });
+  const file = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}.${ext}`;
+  fs.writeFileSync(path.join(IMAGE_DIR, file), bytes);
+  return file;
+}
+
+/** Free image service, no key needed. Slower and simpler than paid models. */
+async function generatePollinations(prompt: string): Promise<string> {
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1500))}?width=1024&height=1024&nologo=true&seed=${crypto.randomInt(1_000_000)}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) throw new Error(`Тегін сурет қызметі жауап бермеді (${res.status}). Кейінірек қайталаңыз.`);
+  const type = res.headers.get("content-type") ?? "";
+  if (!type.startsWith("image/")) throw new Error("Тегін сурет қызметі сурет қайтармады. Кейінірек қайталаңыз.");
+  return save(Buffer.from(await res.arrayBuffer()), type.includes("png") ? "png" : "jpg");
 }
 
 /**
@@ -13,8 +37,11 @@ export function imagesEnabled() {
  * Returns the file name, or null when no image provider is configured.
  */
 export async function generateImage(prompt: string): Promise<string | null> {
+  const provider = imageProvider();
+  if (provider === "none") return null;
+  if (provider === "pollinations") return generatePollinations(prompt);
   const key = process.env.OPENAI_API_KEY;
-  if (!key) return null;
+  if (!key) throw new Error("OPENAI_API_KEY орнатылмаған.");
 
   const res = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
@@ -34,15 +61,12 @@ export async function generateImage(prompt: string): Promise<string | null> {
   const b64 = json.data?.[0]?.b64_json;
   if (!b64) throw new Error("Сурет қызметі бос жауап қайтарды.");
 
-  fs.mkdirSync(IMAGE_DIR, { recursive: true });
-  const file = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}.png`;
-  fs.writeFileSync(path.join(IMAGE_DIR, file), Buffer.from(b64, "base64"));
-  return file;
+  return save(Buffer.from(b64, "base64"), "png");
 }
 
 /** Resolves a stored image name to a path inside IMAGE_DIR, refusing anything else. */
 export function imagePath(file: string): string | null {
-  if (!/^[\w.-]+\.png$/.test(file)) return null;
+  if (!/^[\w-]+\.(png|jpg)$/.test(file)) return null;
   const full = path.join(IMAGE_DIR, file);
   return fs.existsSync(full) ? full : null;
 }
