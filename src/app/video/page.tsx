@@ -1,4 +1,5 @@
 import Header from "@/components/Header";
+import Uploader from "@/components/Uploader";
 import { retryAction } from "@/app/actions";
 import { requireAuth } from "@/lib/auth";
 import { all } from "@/lib/db";
@@ -18,11 +19,12 @@ export default async function VideoPage() {
       <main>
         <h1>🎬 Монтаж бөлмесі</h1>
         <section className="card">
+          <Uploader kind="video" />
           <p>
-            Видеоны мына қалтаға салыңыз: <code>{FOLDERS.videoIn}</code>
+            Видеоны осында жүктеңіз немесе <a href="/laptop">ноутбуктың қалтасын</a> қосыңыз (Жүктеулер, Видео). Кеңсе қалтасы: <code>{FOLDERS.videoIn}</code>
             <br />
             Монтажшылар оны өздері алып, ең қызық сәтін тауып, тік (9:16) Reels/TikTok клип жасайды, субтитр қосады, тақырып пен сипаттама жазады.
-            Дайын файлдар: <code>{FOLDERS.videoOut}</code>
+            Дайын файлдар: <code>{FOLDERS.videoOut}</code>. Әр дайын клип Контент бөліміне пост болып барады.
           </p>
           <p className="muted">Видеоның мәтінін тану үшін .env файлында GEMINI_API_KEY болуы керек. Бір видеоның алғашқы 20 минуты өңделеді.</p>
         </section>

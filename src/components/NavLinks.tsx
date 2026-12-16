@@ -8,6 +8,7 @@ const NAV: [string, string][] = [
   ["/support", "💬 Клиенттер"],
   ["/video", "🎬 Монтаж"],
   ["/docs", "📑 Құжаттар"],
+  ["/laptop", "💻 Ноутбук"],
 ];
 
 export default function NavLinks() {

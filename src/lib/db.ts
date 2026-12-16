@@ -156,6 +156,32 @@ addColumn("brands", "knowledge", "TEXT NOT NULL DEFAULT ''");
 addColumn("brands", "support_enabled", "INTEGER NOT NULL DEFAULT 0");
 addColumn("brands", "support_bot_token", "TEXT NOT NULL DEFAULT ''");
 addColumn("brands", "support_offset", "INTEGER NOT NULL DEFAULT 0");
+addColumn("posts", "video_file", "TEXT");
+
+// Settings and the laptop folders the agents watch.
+db.exec(`
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS watched_files (
+  path TEXT PRIMARY KEY,
+  size INTEGER NOT NULL,
+  mtime REAL NOT NULL,
+  copied_as TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`);
+
+export function getSetting<T>(key: string, fallback: T): T {
+  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
+  if (!row) return fallback;
+  try {
+    return JSON.parse(row.value) as T;
+  } catch {
+    return fallback;
+  }
+}
+export function setSetting(key: string, value: unknown) {
+  db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
+}
 
 export function all<T>(sql: string, ...params: (string | number | null)[]): T[] {
   return plainAll<T>(db.prepare(sql).all(...params));
@@ -195,6 +221,7 @@ export type Post = {
   hashtags: string;
   image_prompt: string;
   image_path: string | null;
+  video_file: string | null;
   status: "draft" | "approved" | "published" | "rejected" | "failed";
   source: "manual" | "autopilot";
   scheduled_at: string | null;
@@ -284,15 +311,16 @@ export function insertPost(p: {
   hashtags: string;
   image_prompt: string;
   image_path: string | null;
+  video_file?: string | null;
   source: "manual" | "autopilot";
   scheduled_at: string | null;
 }): number {
   const r = db
     .prepare(
-      `INSERT INTO posts (brand_id, platform, language, topic, text, hashtags, image_prompt, image_path, source, scheduled_at)
-       VALUES (@brand_id, @platform, @language, @topic, @text, @hashtags, @image_prompt, @image_path, @source, @scheduled_at)`,
+      `INSERT INTO posts (brand_id, platform, language, topic, text, hashtags, image_prompt, image_path, video_file, source, scheduled_at)
+       VALUES (@brand_id, @platform, @language, @topic, @text, @hashtags, @image_prompt, @image_path, @video_file, @source, @scheduled_at)`,
     )
-    .run(p);
+    .run({ ...p, video_file: p.video_file ?? null });
   return Number(r.lastInsertRowid);
 }
 

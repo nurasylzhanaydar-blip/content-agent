@@ -10,6 +10,9 @@ import { superviseSupport } from "./support";
 import { notifyOwner } from "./telegram";
 import { localDate, localNow, nightShiftTime, reportTime } from "./time";
 import { publishDuePosts, runNightShift } from "./autopilot";
+import { scanLaptopFolders } from "./laptop";
+import { insightsPrompt, logLink, videoToContent } from "./links";
+import { clientInsights } from "./support";
 
 /**
  * The office engine: a task queue shared by all departments, the head agent that turns
@@ -76,6 +79,7 @@ async function execute(task: Task): Promise<string> {
         count,
         topic: p.topic ? String(p.topic) : undefined,
         avoidTopics: getRecentTopics(brand.id),
+        extra: p.topic ? "" : insightsPrompt(brand.id, clientInsights(brand.id)),
       });
       for (const post of posts) {
         let image: string | null = null;
@@ -112,10 +116,16 @@ async function execute(task: Task): Promise<string> {
       const title = await writeDocument(String(p.brief ?? task.title), brand ? `${brand.name}. ${brand.description}` : "");
       return `«${title}» құжаты дайын (office/documents қалтасында)`;
     }
-    case "video_edit":
-      return editVideo(Number(p.video_id));
-    case "doc_extract":
-      return extractDoc(Number(p.ledger_id));
+    case "video_edit": {
+      const result = await editVideo(Number(p.video_id));
+      videoToContent(Number(p.video_id));
+      return result;
+    }
+    case "doc_extract": {
+      const result = await extractDoc(Number(p.ledger_id));
+      logLink("docs", "hq", null, `Бухгалтерия → Бәйтерек: ${result}`);
+      return result;
+    }
   }
 }
 
@@ -215,7 +225,11 @@ Departments you can assign:
 - content_posts: write social media posts (with images) for a brand
 - content_plan: make a content plan for a brand
 - document_write: write a business document (commercial offer, contract draft, letter, job description, report...)
-Departments that work on their own and need no task: client support (Telegram bot answers clients 24/7), video editing (any video put into the office/video-in folder is edited automatically), accounting (receipts and invoices put into office/docs-in are read automatically). If the owner asks for these, explain in the reply how they work.
+Departments that work on their own and need no task: client support (Telegram bot answers clients 24/7), video editing (videos uploaded with the "Файл жүктеу" button or appearing in the laptop folders connected on the "Ноутбук" page are edited automatically, and each finished clip becomes a draft post), accounting (receipts and invoices uploaded the same way are read into the ledger). If the owner asks for these, explain in the reply how they work.
+The departments are connected: client questions become post ideas, finished clips become posts, the support bot knows the latest posts.
+
+Current state of the office (use it to answer questions about what happened):
+${buildReport()}
 Brands:
 ${brands.map((b) => `- id ${b.id}: ${b.name} (${b.description.slice(0, 120)})`).join("\n") || "(no brands yet)"}
 
@@ -336,15 +350,19 @@ export function startOffice() {
       if (!already || process.env.OWNER_TELEGRAM_CHAT_ID) void sendDailyReport();
     }
     void publishDuePosts();
-    try {
-      watchFolders();
-    } catch (e) {
-      logRun("office", null, false, `Қалталарды тексеру: ${String(e)}`);
-    }
     superviseSupport();
   };
 
   setInterval(minute, 60_000).unref();
+  // Files: the laptop folders and the office folders are checked every 15 seconds.
+  setInterval(() => {
+    try {
+      scanLaptopFolders();
+      watchFolders();
+    } catch (e) {
+      logRun("office", null, false, `Қалталарды тексеру: ${String(e)}`);
+    }
+  }, 15_000).unref();
   setInterval(dispatchQueue, 5_000).unref();
   setTimeout(minute, 5_000).unref();
   // Tasks that were running when the computer stopped go back to the queue.

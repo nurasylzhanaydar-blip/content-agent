@@ -15,7 +15,10 @@ const STATUS: Record<Post["status"], string> = {
 export default function PostCard({ post, brandName }: { post: Post; brandName?: string }) {
   const editable = post.status !== "published";
   return (
-    <div className={`post ${post.image_path ? "has-image" : ""}`}>
+    <div className={`post ${post.image_path || post.video_file ? "has-image" : ""}`}>
+      {post.video_file && (
+        <video src={`/api/files/video/${encodeURIComponent(post.video_file)}`} controls style={{ width: 200, borderRadius: 10, background: "#000" }} />
+      )}
       {post.image_path && (
         // eslint-disable-next-line @next/next/no-img-element
         <a href={`/api/images/${post.image_path}`} target="_blank">

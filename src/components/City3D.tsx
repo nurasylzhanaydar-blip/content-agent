@@ -10,6 +10,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { AgentDef, AgentStatus, Dept } from "@/lib/agents";
 
 export type CityData = {
@@ -17,7 +18,39 @@ export type CityData = {
   agents: AgentDef[];
   status: Record<string, AgentStatus>;
   stats: Record<Dept, string>;
+  links?: { id: number; from: string; to: string }[];
 };
+
+/**
+ * Joins all meshes that share a material into one, so the GPU draws a building in a few calls
+ * instead of hundreds. Meshes whose names match `keep` stay separate (they are animated).
+ */
+function mergeByMaterial(root: THREE.Object3D, keep: (name: string) => boolean): THREE.Group {
+  root.updateMatrixWorld(true);
+  const out = new THREE.Group();
+  const groups = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    if (keep(o.name)) {
+      const copy = m.clone();
+      copy.applyMatrix4(m.matrixWorld.clone().multiply(m.matrix.clone().invert()));
+      out.add(copy);
+      return;
+    }
+    const g = m.geometry.clone();
+    for (const name of Object.keys(g.attributes)) if (name !== "position" && name !== "normal") g.deleteAttribute(name);
+    const geo = g.index ? g.toNonIndexed() : g;
+    geo.applyMatrix4(m.matrixWorld);
+    const mat = m.material as THREE.Material;
+    groups.set(mat, [...(groups.get(mat) ?? []), geo]);
+  });
+  for (const [mat, geos] of groups) {
+    const merged = mergeGeometries(geos, false);
+    if (merged) out.add(new THREE.Mesh(merged, mat));
+  }
+  return out;
+}
 
 /**
  * Where each department stands in the city and its colour.
@@ -156,7 +189,7 @@ function placeholder(dept: Dept): THREE.Object3D {
   return m;
 }
 
-export default function City3D({ data, onSelect }: { data: CityData | null; onSelect?: (dept: Dept) => void }) {
+export default function City3D({ data, onSelect, lite = false, onSlow }: { data: CityData | null; onSelect?: (dept: Dept) => void; lite?: boolean; onSlow?: () => void }) {
   const mount = useRef<HTMLDivElement>(null);
   const dataRef = useRef<CityData | null>(null);
   dataRef.current = data;
@@ -170,17 +203,17 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      renderer = new THREE.WebGLRenderer({ antialias: !lite, powerPreference: "high-performance" });
     } catch {
       host.innerHTML = '<p style="color:#cbd5e1;padding:24px">3D көрініс бұл компьютерде ашылмады (WebGL жоқ).</p>';
       return;
     }
-    const dpr = Math.min(window.devicePixelRatio, 1.5);
+    const dpr = lite ? 1 : Math.min(window.devicePixelRatio, 1.5);
     renderer.setPixelRatio(dpr);
     renderer.setSize(width(), height());
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = !lite;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(renderer.domElement);
 
@@ -213,7 +246,7 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
     const moon = new THREE.DirectionalLight(0xc7dcff, 1.2);
     moon.position.set(-50, 90, 40);
     moon.castShadow = true;
-    moon.shadow.mapSize.set(2048, 2048);
+    moon.shadow.mapSize.set(1024, 1024);
     moon.shadow.bias = -0.0004;
     Object.assign(moon.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 260 });
     scene.add(moon);
@@ -229,7 +262,7 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
     composer.setPixelRatio(Math.min(dpr, 1.25));
     composer.setSize(width(), height());
     composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(width(), height()), 0.55, 0.4, 0.92));
+    if (!lite) composer.addPass(new UnrealBloomPass(new THREE.Vector2(width(), height()), 0.55, 0.4, 0.92));
     composer.addPass(new OutputPass());
 
     // Buildings: Blender models, clickable, each with a floating label.
@@ -268,7 +301,7 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
         `/models/${dept}.glb`,
         (gltf) => {
           if (disposed) return;
-          const model = gltf.scene;
+          const model = mergeByMaterial(gltf.scene, (n) => n.startsWith("HQ_Sphere"));
           model.scale.setScalar(scale);
           model.traverse((o) => {
             const m = o as THREE.Mesh;
@@ -343,7 +376,7 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
       "/models/agent.glb",
       (gltf) => {
         if (disposed) return;
-        robotTemplate = gltf.scene;
+        robotTemplate = mergeByMaterial(gltf.scene, () => false);
         pendingRobots.splice(0).forEach(dressRobot);
         if (dataRef.current) sync(dataRef.current);
       },
@@ -402,18 +435,27 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
     // Light packets flying between the tower and busy departments.
     const packets: { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number; speed: number }[] = [];
     const packetGeo = new THREE.SphereGeometry(0.45, 12, 10);
-    const spawnPacket = (dept: Dept) => {
-      const { x, z, color } = LAYOUT[dept];
-      const out = Math.random() < 0.5;
-      const a = new THREE.Vector3(0, 26, 0);
-      const b = new THREE.Vector3(x, 14, z);
+    const point = (d: Dept) => new THREE.Vector3(LAYOUT[d].x, d === "hq" ? 26 : 14, LAYOUT[d].z);
+    const sendPacket = (from: Dept, to: Dept, color: number, size = 1) => {
       const mesh = new THREE.Mesh(packetGeo, glow(color, 3));
+      mesh.scale.setScalar(size);
       scene.add(mesh);
-      packets.push({ mesh, from: out ? a : b, to: out ? b : a, t: 0, speed: 0.35 + Math.random() * 0.2 });
+      packets.push({ mesh, from: point(from), to: point(to), t: 0, speed: 0.3 + Math.random() * 0.15 });
     };
+    const spawnPacket = (dept: Dept) => (Math.random() < 0.5 ? sendPacket("hq", dept, LAYOUT[dept].color) : sendPacket(dept, "hq", LAYOUT[dept].color));
+    // Hand-overs between departments (a clip to content, client questions to content...): a bigger packet.
+    const seenLinks = new Set<number>();
+    let linksPrimed = false;
 
     function sync(d: CityData) {
       if (agents.length === 0) placeAgents(d.agents);
+      for (const l of d.links ?? []) {
+        if (seenLinks.has(l.id)) continue;
+        seenLinks.add(l.id);
+        if (!linksPrimed || !(l.from in LAYOUT) || !(l.to in LAYOUT)) continue;
+        for (let k = 0; k < 3; k++) setTimeout(() => sendPacket(l.from as Dept, l.to as Dept, LAYOUT[l.from as Dept].color, 1.8), k * 350);
+      }
+      linksPrimed = true;
       for (const dep of d.departments) {
         const l = deptLabels[dep.id];
         if (!l) continue;
@@ -477,12 +519,23 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
     const timer = new THREE.Timer();
     let lastSpawn = 0;
     let frame = 0;
+    // Watch the frame rate for a few seconds; on a weak computer ask for the light mode.
+    let probeFrames = 0;
+    let probeTime = 0;
     const tick = (now?: number) => {
       frame = requestAnimationFrame(tick);
       if (document.hidden) return;
       timer.update(now);
       const dt = Math.min(timer.getDelta(), 0.1);
       const t = timer.getElapsed();
+      if (!lite && t > 4 && probeFrames >= 0) {
+        probeFrames++;
+        probeTime += dt;
+        if (probeFrames === 120) {
+          if (probeTime / probeFrames > 1 / 28) onSlow?.();
+          probeFrames = -1;
+        }
+      }
       controls.update();
       if (hqSphere) hqSphere.rotation.y += dt * 0.25;
       warm.intensity = 240 + Math.sin(t * 1.5) * 50;
@@ -544,7 +597,7 @@ export default function City3D({ data, onSelect }: { data: CityData | null; onSe
       host.innerHTML = "";
       sceneRef.current = null;
     };
-  }, [onSelect]);
+  }, [onSelect, lite, onSlow]);
 
   useEffect(() => {
     if (data) sceneRef.current?.sync(data);

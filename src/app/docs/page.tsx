@@ -1,4 +1,5 @@
 import Header from "@/components/Header";
+import Uploader from "@/components/Uploader";
 import { retryAction } from "@/app/actions";
 import { DocumentRequestForm } from "@/components/OfficeForms";
 import { requireAuth } from "@/lib/auth";
@@ -29,8 +30,9 @@ export default async function DocsPage({ searchParams }: { searchParams: Promise
         <div className="grid">
           <section className="card">
             <h2>🧾 Бухгалтер</h2>
+            <Uploader kind="docs" />
             <p>
-              Чек, шот-фактура, акт, накладнойды (PDF немесе фото) мына қалтаға салыңыз: <code>{FOLDERS.docsIn}</code>. Бухгалтер оларды өзі оқып, кестеге енгізеді.
+              Чек, шот-фактура, акт, накладнойды (PDF немесе фото) осында жүктеңіз немесе <a href="/laptop">ноутбуктың қалтасын</a> қосыңыз. Бухгалтер оларды өзі оқып, кестеге енгізеді. Кеңсе қалтасы: <code>{FOLDERS.docsIn}</code>
             </p>
             <a className="btn" href="/api/ledger">Excel-ге жүктеу (CSV)</a>
             {totals.length > 0 && (

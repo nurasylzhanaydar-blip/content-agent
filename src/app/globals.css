@@ -118,3 +118,21 @@ header.top .nav a.active { background: rgba(148,163,184,.16); color: #fff; }
 header.top .nav a.home3d { margin-right: 8px; padding: 8px 16px; font-weight: 700; color: #04121c; background: linear-gradient(135deg, #22d3ee, #a78bfa); box-shadow: 0 6px 20px rgba(34,211,238,.3); }
 header.top .nav a.home3d:hover { color: #04121c; filter: brightness(1.08); }
 header.top .nav a.home3d.active { box-shadow: 0 0 0 2px rgba(255,255,255,.35), 0 6px 20px rgba(34,211,238,.35); }
+/* --- Upload --- */
+.uploader .drop { display: flex; flex-direction: column; gap: 2px; align-items: center; justify-content: center; text-align: center; padding: 22px 16px; border-radius: 14px; border: 1.5px dashed rgba(103,232,249,.45); background: rgba(34,211,238,.05); cursor: pointer; transition: background .15s, border-color .15s; }
+.uploader .drop:hover, .uploader .drop.over { background: rgba(34,211,238,.12); border-color: #67e8f9; }
+.uploader .drop span { font-size: 12px; color: var(--muted); }
+.uploader.compact .drop { padding: 10px 12px; margin-top: 10px; }
+.uploads { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 12px; }
+.uploads li { display: grid; grid-template-columns: 1fr 80px; gap: 2px 8px; align-items: center; }
+.uploads .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uploads .bar { height: 5px; border-radius: 9px; background: rgba(148,163,184,.2); overflow: hidden; }
+.uploads .bar i { display: block; height: 100%; background: linear-gradient(90deg, #22d3ee, #a78bfa); transition: width .2s; }
+.uploads .note { grid-column: 1 / -1; color: var(--muted); }
+.uploads li.done .note { color: var(--ok); }
+.uploads li.error .note { color: var(--err); }
+.folder-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.folder-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.03); }
+.folder-list code { font-size: 13px; word-break: break-all; }
+.quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.quick button { padding: 5px 10px; font-size: 12px; }

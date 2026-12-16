@@ -3,6 +3,8 @@ import { generatePosts } from "./ai";
 import { generateImage } from "./images";
 import { publishToTelegram } from "./telegram";
 import { withAgent } from "./agents";
+import { clientInsights } from "./support";
+import { insightsPrompt } from "./links";
 import { addHours, localNow, tomorrowLocalDate } from "./time";
 
 function list(csv: string): string[] {
@@ -41,6 +43,7 @@ export async function runAutopilotForBrand(brand: Brand): Promise<number> {
       language,
       count: 1,
       avoidTopics: getRecentTopics(brand.id),
+      extra: insightsPrompt(brand.id, clientInsights(brand.id)),
     });
     if (!post) continue;
 
@@ -120,7 +123,7 @@ export async function publishDuePosts() {
       if (claimed.changes === 0) continue;
       try {
         await withAgent("publisher", `Пост #${post.id}`, () =>
-          publishToTelegram(post.telegram_chat_id, fullText(post), post.image_path),
+          publishToTelegram(post.telegram_chat_id, fullText(post), post.image_path, post.video_file),
         );
         logRun("publish", post.brand_id, true, `Пост #${post.id} Telegram-ға жарияланды`);
       } catch (e) {

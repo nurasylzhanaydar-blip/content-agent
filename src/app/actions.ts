@@ -10,6 +10,7 @@ import { publishToTelegram } from "@/lib/telegram";
 import { requireAuth, signIn, signOut } from "@/lib/auth";
 import { enqueue, headAgent, sendDailyReport } from "@/lib/office";
 import { humanReply } from "@/lib/support";
+import { addWatchDir, removeWatchDir } from "@/lib/laptop";
 
 export type ActionState = { error?: string; ok?: string };
 
@@ -288,4 +289,22 @@ export async function retryAction(form: FormData) {
   if (kind === "video") db.prepare("UPDATE videos SET status = 'queued', error = NULL WHERE id = ? AND status = 'failed'").run(id);
   if (kind === "doc") db.prepare("UPDATE ledger SET status = 'queued', error = NULL WHERE id = ? AND status = 'failed'").run(id);
   revalidatePath(kind === "video" ? "/video" : "/docs");
+}
+
+export async function addWatchDirAction(_: ActionState, form: FormData): Promise<ActionState> {
+  await requireAuth();
+  const kind = str(form, "kind");
+  try {
+    const dir = addWatchDir(str(form, "path", 500), kind === "video" || kind === "docs" ? kind : "auto", form.get("existing") === "on");
+    revalidatePath("/laptop");
+    return { ok: `Қосылды: ${dir}. Агенттер бұл қалтаны 15 секунд сайын тексереді.` };
+  } catch (e) {
+    return { error: errorText(e) };
+  }
+}
+
+export async function removeWatchDirAction(form: FormData) {
+  await requireAuth();
+  removeWatchDir(str(form, "path", 500));
+  revalidatePath("/laptop");
 }

@@ -1,5 +1,7 @@
 import fs from "node:fs";
+import path from "node:path";
 import { imagePath } from "./images";
+import { FOLDERS, safeFile } from "./folders";
 
 const CAPTION_LIMIT = 1024;
 
@@ -22,7 +24,22 @@ export function telegramEnabled() {
 }
 
 /** Publishes a post to a Telegram channel or chat. Text is sent as plain text. */
-export async function publishToTelegram(chatId: string, text: string, image: string | null) {
+export async function publishToTelegram(chatId: string, text: string, image: string | null, video: string | null = null) {
+  const clip = video ? safeFile(FOLDERS.videoOut, video) : null;
+  if (clip) {
+    const form = new FormData();
+    form.set("chat_id", chatId);
+    form.set("supports_streaming", "true");
+    form.set("video", new Blob([fs.readFileSync(clip)], { type: "video/mp4" }), path.basename(clip));
+    if (text.length <= CAPTION_LIMIT) {
+      form.set("caption", text);
+      await call("sendVideo", form);
+      return;
+    }
+    await call("sendVideo", form);
+    await call("sendMessage", { chat_id: chatId, text, link_preview_options: { is_disabled: true } });
+    return;
+  }
   const file = image ? imagePath(image) : null;
   if (file) {
     const form = new FormData();

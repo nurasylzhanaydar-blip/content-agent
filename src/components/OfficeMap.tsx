@@ -3,6 +3,7 @@
 import { useActionState, useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+import Uploader from "./Uploader";
 import { headAgentAction, sendReportAction, type ActionState } from "@/app/actions";
 import type { AgentDef, AgentStatus, Dept } from "@/lib/agents";
 
@@ -11,6 +12,7 @@ type Office = {
   agents: AgentDef[];
   status: Record<string, AgentStatus>;
   tasks: { id: number; title: string; status: string; agent: string | null; result: string; created_at: string }[];
+  links?: { id: number; from: string; to: string }[];
   stats: Record<Dept, string>;
 };
 
@@ -68,6 +70,13 @@ export default function OfficeMap() {
   const [state, action, pending] = useActionState<ActionState, FormData>(headAgentAction, {});
   const [rState, rAction, rPending] = useActionState<ActionState, FormData>(sendReportAction, {});
   const [view, setView] = useState<"3d" | "2d">("3d");
+  const [lite, setLite] = useState(false);
+  useEffect(() => setLite(localStorage.getItem("office3d-lite") === "1"), []);
+  const toggleLite = useCallback((on: boolean) => {
+    localStorage.setItem("office3d-lite", on ? "1" : "0");
+    setLite(on);
+  }, []);
+  const onSlow = useCallback(() => toggleLite(true), [toggleLite]);
   const router = useRouter();
   const onSelect = useCallback((d: Dept) => d !== "hq" && router.push(HREF[d]), [router]);
 
@@ -99,6 +108,7 @@ export default function OfficeMap() {
         </div>
       </form>
       {(state.ok || state.error) && <div className="reply">{state.error ? "⚠️ " + state.error : state.ok}</div>}
+      <Uploader compact />
       <div className="stat">{office.stats.hq}</div>
       <form action={rAction} style={{ marginTop: 12 }}>
         <button type="submit" className="ghost" disabled={rPending} style={{ color: "#fbbf24", borderColor: "rgba(251,191,36,.5)" }}>
@@ -113,6 +123,11 @@ export default function OfficeMap() {
     <div className="view-toggle">
       <button className={view === "3d" ? "" : "ghost"} onClick={() => setView("3d")} type="button">3D қала</button>
       <button className={view === "2d" ? "" : "ghost"} onClick={() => setView("2d")} type="button">Жоспар</button>
+      {view === "3d" && (
+        <button className="ghost" onClick={() => toggleLite(!lite)} type="button" title="Әлсіз компьютерде 3D жылдамырақ жұмыс істейді">
+          {lite ? "⚡ Жеңіл" : "✨ Толық"}
+        </button>
+      )}
     </div>
   );
 
@@ -120,7 +135,7 @@ export default function OfficeMap() {
     return (
       <>
         <div className="city3d-wrap">
-          <City3D data={office} onSelect={onSelect} />
+          <City3D data={office} onSelect={onSelect} lite={lite} onSlow={onSlow} />
           {toggle}
           <Hud office={office} />
           <div className="city3d-panel hq">

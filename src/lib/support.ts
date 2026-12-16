@@ -29,7 +29,26 @@ export function supportActivity() {
   return { bots: running.size, activeChats };
 }
 
+/** Real questions clients asked recently: the content department turns them into post ideas. */
+export function clientInsights(brandId: number, limit = 15): string[] {
+  return all<{ text: string }>(
+    `SELECT text FROM support_messages WHERE brand_id = ? AND role = 'client' AND created_at >= datetime('now', '-14 days')
+     AND length(text) BETWEEN 8 AND 300 GROUP BY lower(text) ORDER BY MAX(id) DESC LIMIT ?`,
+    brandId,
+    limit,
+  ).map((r) => r.text.replace(/\s+/g, " "));
+}
+
+/** What the content department published lately, so the support agent knows current offers and news. */
+function recentPosts(brandId: number): string[] {
+  return all<{ text: string }>(
+    "SELECT text FROM posts WHERE brand_id = ? AND status IN ('approved','published') ORDER BY id DESC LIMIT 6",
+    brandId,
+  ).map((r) => r.text.replace(/\s+/g, " ").slice(0, 400));
+}
+
 async function answer(brand: Brand, chatId: string, userName: string, text: string) {
+  const posts = recentPosts(brand.id);
   const history = all<{ role: string; text: string }>(
     "SELECT role, text FROM (SELECT * FROM support_messages WHERE brand_id = ? AND chat_id = ? ORDER BY id DESC LIMIT 12) ORDER BY id",
     brand.id,
@@ -50,7 +69,7 @@ async function answer(brand: Brand, chatId: string, userName: string, text: stri
 Business description: ${brand.description || "-"}
 Knowledge base (the ONLY source of facts such as prices, hours, addresses, availability; never invent anything that is not here):
 ${brand.knowledge || "(empty)"}
-
+${posts.length ? `\nOur latest posts (news and offers from the content department; you may mention them):\n- ${posts.join("\n- ")}\n` : ""}
 Conversation so far:
 ${history.map((m) => `${m.role === "client" ? "Client" : "Us"}: ${m.text}`).join("\n") || "(new conversation)"}
 Client: ${text}
