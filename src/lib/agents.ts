@@ -20,7 +20,7 @@ export const AGENTS: AgentDef[] = [
   { id: "artist", dept: "content", name: "Суретші", role: "Посттарға сурет", avatar: "🎨" },
   { id: "planner", dept: "content", name: "Жоспаршы", role: "Контент жоспар", avatar: "📅" },
   { id: "night", dept: "content", name: "Түнгі автопилот", role: "Ертеңгі посттар", avatar: "🌙" },
-  { id: "publisher", dept: "content", name: "Жариялаушы", role: "Telegram арнаға жариялайды", avatar: "📣" },
+  { id: "publisher", dept: "content", name: "Жариялаушы", role: "Telegram, Instagram, TikTok-қа жариялайды", avatar: "📣" },
   { id: "support", dept: "support", name: "Кеңесші", role: "Клиенттерге жауап", avatar: "💬" },
   ...Array.from({ length: videoParallel }, (_, i) => ({
     id: `editor-${i + 1}`,
@@ -29,6 +29,7 @@ export const AGENTS: AgentDef[] = [
     role: "Видео монтаж",
     avatar: "🎬",
   })),
+  { id: "reelmaker", dept: "video", name: "Reels жасаушы", role: "Видеосыз қысқа ролик жасайды", avatar: "🎞" },
   { id: "accountant", dept: "docs", name: "Бухгалтер", role: "Чек пен шоттарды оқиды", avatar: "🧾" },
   { id: "clerk", dept: "docs", name: "Іс жүргізуші", role: "Құжат жазады", avatar: "📝" },
 ];

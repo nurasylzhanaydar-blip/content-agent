@@ -1,4 +1,5 @@
 import { all, getBrands, insertPost, logRun, one } from "./db";
+import { localNowPlus } from "./time";
 
 /**
  * How the departments help each other:
@@ -27,13 +28,13 @@ function splitTags(caption: string): { text: string; tags: string } {
 }
 
 /** A finished clip goes to the content department as a draft post with the video attached. */
-export function videoToContent(videoId: number) {
+export function videoToContent(videoId: number, prefer: string[] = ["telegram", "instagram", "tiktok"]) {
   const v = one<{ title: string; caption: string; clip_file: string | null }>("SELECT title, caption, clip_file FROM videos WHERE id = ?", videoId);
   const brand = getBrands()[0];
   if (!v?.clip_file || !brand) return;
   if (one("SELECT id FROM posts WHERE video_file = ?", v.clip_file)) return;
   const platforms = brand.platforms.split(",").map((p) => p.trim()).filter(Boolean);
-  const platform = platforms.includes("telegram") ? "telegram" : platforms[0] || "instagram";
+  const platform = prefer.find((p) => platforms.includes(p)) ?? platforms[0] ?? "instagram";
   const { text, tags } = splitTags(v.caption);
   insertPost({
     brand_id: brand.id,
@@ -46,7 +47,8 @@ export function videoToContent(videoId: number) {
     image_path: null,
     video_file: v.clip_file,
     source: "manual",
-    scheduled_at: null,
+    // In an hour: time for the owner to look, or published by itself with AUTO_APPROVE=1.
+    scheduled_at: localNowPlus(60),
   });
   logLink("video", "content", brand.id, `Монтаж → Контент: «${v.title}» клипі пост болып тексеруге дайын`);
 }

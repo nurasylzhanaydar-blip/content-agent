@@ -13,6 +13,9 @@ import { publishDuePosts, runNightShift } from "./autopilot";
 import { scanLaptopFolders } from "./laptop";
 import { insightsPrompt, logLink, videoToContent } from "./links";
 import { clientInsights } from "./support";
+import { makeReel } from "./reel";
+import { autoConnectLaptop } from "./laptop";
+import { superviseOwnerBot } from "./owner";
 
 /**
  * The office engine: a task queue shared by all departments, the head agent that turns
@@ -20,7 +23,7 @@ import { clientInsights } from "./support";
  * without a person: folder watchers, support bots, the night shift and the daily report.
  */
 
-export type TaskType = "content_posts" | "content_plan" | "document_write" | "video_edit" | "doc_extract";
+export type TaskType = "content_posts" | "content_plan" | "document_write" | "video_edit" | "doc_extract" | "video_create";
 
 export type Task = {
   id: number;
@@ -43,6 +46,7 @@ const DEPT_OF: Record<TaskType, Dept> = {
   document_write: "docs",
   video_edit: "video",
   doc_extract: "docs",
+  video_create: "video",
 };
 
 const AGENT_FOR: Partial<Record<TaskType, string>> = {
@@ -50,6 +54,7 @@ const AGENT_FOR: Partial<Record<TaskType, string>> = {
   content_plan: "planner",
   document_write: "clerk",
   doc_extract: "accountant",
+  video_create: "reelmaker",
 };
 
 export function enqueue(type: TaskType, title: string, params: Record<string, unknown>, source = "auto"): number {
@@ -116,6 +121,8 @@ async function execute(task: Task): Promise<string> {
       const title = await writeDocument(String(p.brief ?? task.title), brand ? `${brand.name}. ${brand.description}` : "");
       return `«${title}» құжаты дайын (office/documents қалтасында)`;
     }
+    case "video_create":
+      return makeReel(String(p.brief ?? task.title), p.brand_id ? Number(p.brand_id) : undefined);
     case "video_edit": {
       const result = await editVideo(Number(p.video_id));
       videoToContent(Number(p.video_id));
@@ -202,7 +209,7 @@ const PlanSchema = z.object({
   reply: z.string().describe("Short answer to the owner in Kazakh: what will be done and by whom"),
   tasks: z.array(
     z.object({
-      type: z.enum(["content_posts", "content_plan", "document_write"]),
+      type: z.enum(["content_posts", "content_plan", "document_write", "video_create"]),
       title: z.string().describe("Short task title in Kazakh"),
       brand_id: z.number().nullable().describe("Brand id from the list, or null"),
       platform: z.string().nullable().describe("instagram, telegram, facebook, threads or linkedin; null if not relevant"),
@@ -210,7 +217,7 @@ const PlanSchema = z.object({
       topic: z.string().nullable().describe("Topic or brief for posts"),
       count: z.number().nullable().describe("Number of posts, 1-5"),
       days: z.number().nullable().describe("Plan length: 7, 14 or 30"),
-      brief: z.string().nullable().describe("For document_write: full description of the document to write"),
+      brief: z.string().nullable().describe("For document_write: full description of the document; for video_create: what the reel is about, its message and style"),
     }),
   ),
 });
@@ -225,6 +232,7 @@ Departments you can assign:
 - content_posts: write social media posts (with images) for a brand
 - content_plan: make a content plan for a brand
 - document_write: write a business document (commercial offer, contract draft, letter, job description, report...)
+- video_create: make a short vertical video (Instagram Reels / TikTok, 15-20 s) from scratch with AI pictures and captions, when there is no source video
 Departments that work on their own and need no task: client support (Telegram bot answers clients 24/7), video editing (videos uploaded with the "Файл жүктеу" button or appearing in the laptop folders connected on the "Ноутбук" page are edited automatically, and each finished clip becomes a draft post), accounting (receipts and invoices uploaded the same way are read into the ledger). If the owner asks for these, explain in the reply how they work.
 The departments are connected: client questions become post ideas, finished clips become posts, the support bot knows the latest posts.
 
@@ -331,6 +339,7 @@ export function startOffice() {
   if (g.officeStarted) return;
   g.officeStarted = true;
   ensureFolders();
+  autoConnectLaptop();
 
   const nightAt = nightShiftTime();
   const reportAt = reportTime();
@@ -351,6 +360,7 @@ export function startOffice() {
     }
     void publishDuePosts();
     superviseSupport();
+    superviseOwnerBot();
   };
 
   setInterval(minute, 60_000).unref();

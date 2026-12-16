@@ -47,3 +47,8 @@ export function reportTime(): string {
   const t = process.env.REPORT_TIME?.trim();
   return t && /^\d{1,2}:\d{2}$/.test(t) ? t.padStart(5, "0") : "21:00";
 }
+
+/** Local "YYYY-MM-DD HH:MM" a number of minutes from now. */
+export function localNowPlus(minutes: number): string {
+  return localNow(new Date(Date.now() + minutes * 60_000));
+}

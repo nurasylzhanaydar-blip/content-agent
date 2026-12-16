@@ -24,28 +24,41 @@ function save(bytes: Buffer, ext: "png" | "jpg"): string {
 }
 
 /** Free image service, no key needed. Slower and simpler than paid models. */
-async function generatePollinations(prompt: string): Promise<string> {
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1500))}?width=1024&height=1024&nologo=true&seed=${crypto.randomInt(1_000_000)}`;
+async function generatePollinations(prompt: string, size: ImageSize): Promise<string> {
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1500))}?width=${size.width}&height=${size.height}&nologo=true&seed=${crypto.randomInt(1_000_000)}`;
   const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
   if (!res.ok) throw new Error(`Тегін сурет қызметі жауап бермеді (${res.status}). Кейінірек қайталаңыз.`);
   const type = res.headers.get("content-type") ?? "";
   if (!type.startsWith("image/")) throw new Error("Тегін сурет қызметі сурет қайтармады. Кейінірек қайталаңыз.");
-  return save(Buffer.from(await res.arrayBuffer()), type.includes("png") ? "png" : "jpg");
+  const file = save(Buffer.from(await res.arrayBuffer()), type.includes("png") ? "png" : "jpg");
+  // Remember the public address: Instagram accepts images only by URL.
+  fs.writeFileSync(path.join(IMAGE_DIR, `${file}.url`), url);
+  return file;
 }
+
+/** The public URL of a stored image, if it came from a public service. */
+export function remoteImageUrl(file: string | null): string | null {
+  if (!file || !imagePath(file)) return null;
+  const side = path.join(IMAGE_DIR, `${file}.url`);
+  return fs.existsSync(side) ? fs.readFileSync(side, "utf8").trim() : null;
+}
+
+export type ImageSize = { width: number; height: number };
+const SQUARE: ImageSize = { width: 1024, height: 1024 };
 
 /**
  * Generates a square image for a post and stores it under data/images.
  * Returns the file name, or null when no image provider is configured.
  */
-export function generateImage(prompt: string): Promise<string | null> {
+export function generateImage(prompt: string, size: ImageSize = SQUARE): Promise<string | null> {
   if (imageProvider() === "none") return Promise.resolve(null);
-  return withAgent("artist", prompt.slice(0, 80), () => generateImageRaw(prompt));
+  return withAgent("artist", prompt.slice(0, 80), () => generateImageRaw(prompt, size));
 }
 
-async function generateImageRaw(prompt: string): Promise<string | null> {
+async function generateImageRaw(prompt: string, size: ImageSize): Promise<string | null> {
   const provider = imageProvider();
   if (provider === "none") return null;
-  if (provider === "pollinations") return generatePollinations(prompt);
+  if (provider === "pollinations") return generatePollinations(prompt, size);
   const key = process.env.OPENAI_API_KEY;
   if (!key) throw new Error("OPENAI_API_KEY орнатылмаған.");
 
@@ -55,7 +68,7 @@ async function generateImageRaw(prompt: string): Promise<string | null> {
     body: JSON.stringify({
       model: process.env.OPENAI_IMAGE_MODEL || "gpt-image-1",
       prompt,
-      size: "1024x1024",
+      size: size.height > size.width ? "1024x1536" : "1024x1024",
       n: 1,
     }),
   });

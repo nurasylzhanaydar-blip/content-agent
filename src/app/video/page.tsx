@@ -1,4 +1,5 @@
 import Header from "@/components/Header";
+import DeptRoom from "@/components/DeptRoom";
 import Uploader from "@/components/Uploader";
 import { retryAction } from "@/app/actions";
 import { requireAuth } from "@/lib/auth";
@@ -17,6 +18,7 @@ export default async function VideoPage() {
     <>
       <Header />
       <main>
+        <DeptRoom dept="video" />
         <h1>🎬 Монтаж бөлмесі</h1>
         <section className="card">
           <Uploader kind="video" />

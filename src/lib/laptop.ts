@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { db, getSetting, logRun, one, setSetting } from "./db";
 import { FOLDERS, ensureFolders } from "./folders";
@@ -35,6 +36,26 @@ export function addWatchDir(dir: string, kind: WatchKind, includeExisting: boole
   list.push({ path: clean, kind, since: includeExisting ? 0 : Date.now() });
   setSetting(KEY, list);
   return clean;
+}
+
+/**
+ * On the first start, connect the laptop's Videos and Downloads folders so the owner
+ * never has to move files by hand. Only files that appear from now on are taken.
+ */
+export function autoConnectLaptop() {
+  if (getSetting("watch_init", false)) return;
+  setSetting("watch_init", true);
+  if (watchDirs().length) return;
+  const home = os.homedir();
+  const list: WatchDir[] = [];
+  for (const [dir, kind] of [["Videos", "video"], ["Downloads", "auto"]] as [string, WatchKind][]) {
+    const full = path.join(home, dir);
+    if (fs.existsSync(full)) list.push({ path: full, kind, since: Date.now() });
+  }
+  if (list.length) {
+    setSetting(KEY, list);
+    logRun("laptop", null, true, `Ноутбук қалталары қосылды: ${list.map((d) => d.path).join(", ")}`);
+  }
 }
 
 export function removeWatchDir(dir: string) {

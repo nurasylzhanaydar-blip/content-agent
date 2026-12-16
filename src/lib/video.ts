@@ -29,7 +29,7 @@ const PlanSchema = z.object({
 });
 
 /** ffmpeg from the ffmpeg-static package (or FFMPEG_PATH). Resolved at runtime so bundling cannot change the path. */
-function ffmpeg(): string {
+export function ffmpeg(): string {
   const p =
     process.env.FFMPEG_PATH ||
     path.join(process.cwd(), "node_modules", "ffmpeg-static", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
@@ -56,7 +56,7 @@ function srtTime(t: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")},${String(r).padStart(3, "0")}`;
 }
 
-function toSrt(segments: { start: number; end: number; text: string }[], offset = 0): string {
+export function toSrt(segments: { start: number; end: number; text: string }[], offset = 0): string {
   return segments
     .map((s, i) => `${i + 1}\n${srtTime(s.start - offset)} --> ${srtTime(s.end - offset)}\n${s.text.trim()}\n`)
     .join("\n");

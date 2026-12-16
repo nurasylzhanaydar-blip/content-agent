@@ -1,4 +1,5 @@
 import Header from "@/components/Header";
+import DeptRoom from "@/components/DeptRoom";
 import Uploader from "@/components/Uploader";
 import { retryAction } from "@/app/actions";
 import { DocumentRequestForm } from "@/components/OfficeForms";
@@ -26,6 +27,7 @@ export default async function DocsPage({ searchParams }: { searchParams: Promise
     <>
       <Header />
       <main>
+        <DeptRoom dept="docs" />
         <h1>📑 Бухгалтерия және құжаттар</h1>
         <div className="grid">
           <section className="card">

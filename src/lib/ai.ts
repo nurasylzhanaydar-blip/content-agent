@@ -45,6 +45,7 @@ export const PLATFORM_NAMES: Record<string, string> = {
   facebook: "Facebook",
   threads: "Threads",
   linkedin: "LinkedIn",
+  tiktok: "TikTok",
 };
 
 const PLATFORM_RULES: Record<string, string> = {
@@ -55,6 +56,7 @@ const PLATFORM_RULES: Record<string, string> = {
   facebook: "Facebook post: conversational, 300-900 characters, a question to invite comments, 2-5 hashtags.",
   threads: "Threads post: under 450 characters, punchy, 0-2 hashtags.",
   linkedin: "LinkedIn post: professional, value-first, 600-1300 characters, 3-5 hashtags.",
+  tiktok: "TikTok video description: one catchy line plus a call to action, under 300 characters, 3-6 hashtags.",
 };
 
 function brandContext(brand: Brand): string {

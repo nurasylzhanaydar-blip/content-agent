@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Header from "@/components/Header";
+import DeptRoom from "@/components/DeptRoom";
 import { HumanReplyForm } from "@/components/OfficeForms";
 import { requireAuth } from "@/lib/auth";
 import { all, getBrands } from "@/lib/db";
@@ -20,6 +21,7 @@ export default async function SupportPage() {
     <>
       <Header />
       <main>
+        <DeptRoom dept="support" />
         <h1>💬 Клиенттер бөлімі</h1>
         <section className="card">
           <h2>Боттар</h2>

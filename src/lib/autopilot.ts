@@ -1,7 +1,8 @@
 import { db, getBrands, getRecentTopics, insertPost, logRun, type Brand, type Post } from "./db";
 import { generatePosts } from "./ai";
 import { generateImage } from "./images";
-import { publishToTelegram } from "./telegram";
+import { publishToTelegram, telegramEnabled } from "./telegram";
+import { instagramEnabled, publishInstagram, publishTiktok, tiktokEnabled } from "./social";
 import { withAgent } from "./agents";
 import { clientInsights } from "./support";
 import { insightsPrompt } from "./links";
@@ -101,31 +102,47 @@ export function fullText(post: Pick<Post, "text" | "hashtags">): string {
 
 let publishing = false;
 
-/** Publishes approved Telegram posts whose scheduled time has come. Runs every minute. */
+/** Publishes approved posts whose time has come: Telegram, Instagram and TikTok. Runs every minute. */
 export async function publishDuePosts() {
-  if (publishing || !process.env.TELEGRAM_BOT_TOKEN) return;
+  if (publishing) return;
+  const platforms = [
+    ...(telegramEnabled() ? ["telegram"] : []),
+    ...(instagramEnabled() ? ["instagram"] : []),
+    ...(tiktokEnabled() ? ["tiktok"] : []),
+  ];
+  if (!platforms.length) return;
   publishing = true;
   try {
+    // With AUTO_APPROVE=1 the agents publish without waiting for the owner's approval.
+    const statuses = process.env.AUTO_APPROVE === "1" ? "'approved','draft'" : "'approved'";
     const due = db
       .prepare(
         `SELECT p.*, b.telegram_chat_id FROM posts p JOIN brands b ON b.id = p.brand_id
-         WHERE p.status = 'approved' AND p.platform = 'telegram' AND b.telegram_chat_id != ''
+         WHERE p.status IN (${statuses}) AND p.platform IN (${platforms.map(() => "?").join(",")})
            AND p.scheduled_at IS NOT NULL AND p.scheduled_at <= ?
-         ORDER BY p.scheduled_at LIMIT 20`,
+         ORDER BY p.scheduled_at LIMIT 10`,
       )
-      .all(localNow()) as (Post & { telegram_chat_id: string })[];
+      .all(...platforms, localNow()) as (Post & { telegram_chat_id: string })[];
 
     for (const post of due) {
+      if (post.platform === "telegram" && !post.telegram_chat_id) continue;
+      if (post.platform === "tiktok" && !post.video_file) continue;
       // Claim the post first so a crash mid-send never publishes it twice.
       const claimed = db
-        .prepare("UPDATE posts SET status = 'published', published_at = datetime('now') WHERE id = ? AND status = 'approved'")
-        .run(post.id);
+        .prepare("UPDATE posts SET status = 'published', published_at = datetime('now') WHERE id = ? AND status = ?")
+        .run(post.id, post.status);
       if (claimed.changes === 0) continue;
       try {
-        await withAgent("publisher", `Пост #${post.id}`, () =>
-          publishToTelegram(post.telegram_chat_id, fullText(post), post.image_path, post.video_file),
-        );
-        logRun("publish", post.brand_id, true, `Пост #${post.id} Telegram-ға жарияланды`);
+        const note = await withAgent("publisher", `Пост #${post.id} → ${post.platform}`, async () => {
+          if (post.platform === "instagram") {
+            await publishInstagram(fullText(post), post.image_path, post.video_file);
+            return "Instagram-ға жарияланды";
+          }
+          if (post.platform === "tiktok") return publishTiktok(fullText(post), post.video_file);
+          await publishToTelegram(post.telegram_chat_id, fullText(post), post.image_path, post.video_file);
+          return "Telegram-ға жарияланды";
+        });
+        logRun("publish", post.brand_id, true, `Пост #${post.id}: ${note}`);
       } catch (e) {
         db.prepare("UPDATE posts SET status = 'failed', error = ? WHERE id = ?").run(String(e), post.id);
         logRun("publish", post.brand_id, false, `Пост #${post.id}: ${String(e)}`);

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Header from "@/components/Header";
+import DeptRoom from "@/components/DeptRoom";
 import PostCard from "@/components/PostCard";
 import { requireAuth } from "@/lib/auth";
 import { getBrands, getPendingReview, getRecentRuns } from "@/lib/db";
@@ -19,6 +20,7 @@ export default async function ContentPage() {
     <>
       <Header />
       <main>
+        <DeptRoom dept="content" />
         {!aiProvider() && (
           <div className="card msg-err">
             ИИ кілті орнатылмаған: агент мәтін жаза алмайды. .env файлына GEMINI_API_KEY (тегін) немесе ANTHROPIC_API_KEY жазыңыз.
