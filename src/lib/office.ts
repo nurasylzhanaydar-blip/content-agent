@@ -1,3 +1,4 @@
+import { importReadyReels } from "./ready-reels";
 import { z } from "zod";
 import { all, db, getBrand, getBrands, getRecentTopics, insertPost, logRun, one } from "./db";
 import { askJson, generatePlan, generatePosts, LANGUAGE_NAMES, PLATFORM_NAMES } from "./ai";
@@ -340,6 +341,7 @@ export function startOffice() {
   g.officeStarted = true;
   ensureFolders();
   autoConnectLaptop();
+  importReadyReels();
 
   const nightAt = nightShiftTime();
   const reportAt = reportTime();
