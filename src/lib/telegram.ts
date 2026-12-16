@@ -1,0 +1,39 @@
+import fs from "node:fs";
+import { imagePath } from "./images";
+
+const CAPTION_LIMIT = 1024;
+
+async function call(method: string, body: FormData | Record<string, unknown>) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw new Error("TELEGRAM_BOT_TOKEN орнатылмаған.");
+  const isForm = body instanceof FormData;
+  const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: "POST",
+    headers: isForm ? undefined : { "Content-Type": "application/json" },
+    body: isForm ? body : JSON.stringify(body),
+  });
+  const json = (await res.json()) as { ok: boolean; description?: string };
+  if (!json.ok) throw new Error(`Telegram: ${json.description ?? res.status}`);
+  return json;
+}
+
+export function telegramEnabled() {
+  return Boolean(process.env.TELEGRAM_BOT_TOKEN);
+}
+
+/** Publishes a post to a Telegram channel or chat. Text is sent as plain text. */
+export async function publishToTelegram(chatId: string, text: string, image: string | null) {
+  const file = image ? imagePath(image) : null;
+  if (file) {
+    const form = new FormData();
+    form.set("chat_id", chatId);
+    form.set("photo", new Blob([fs.readFileSync(file)], { type: "image/png" }), "image.png");
+    if (text.length <= CAPTION_LIMIT) {
+      form.set("caption", text);
+      await call("sendPhoto", form);
+      return;
+    }
+    await call("sendPhoto", form);
+  }
+  await call("sendMessage", { chat_id: chatId, text, link_preview_options: { is_disabled: true } });
+}
