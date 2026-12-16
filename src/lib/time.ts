@@ -26,3 +26,17 @@ export function addHours(hhmm: string, hours: number): string {
   const total = Math.min((h || 0) * 60 + (m || 0) + hours * 60, 23 * 60 + 59);
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
+
+/**
+ * Time of the nightly autopilot run, "HH:MM". AUTOPILOT_TIME wins; an older
+ * AUTOPILOT_CRON like "0 2 * * *" is still understood. Default 02:00.
+ */
+export function nightShiftTime(): string {
+  const t = process.env.AUTOPILOT_TIME?.trim();
+  if (t && /^\d{1,2}:\d{2}$/.test(t)) return t.padStart(5, "0");
+  const cron = process.env.AUTOPILOT_CRON?.trim().split(/\s+/);
+  if (cron && /^\d+$/.test(cron[0]) && /^\d+$/.test(cron[1])) {
+    return `${cron[1].padStart(2, "0")}:${cron[0].padStart(2, "0")}`;
+  }
+  return "02:00";
+}
