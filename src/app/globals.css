@@ -113,3 +113,8 @@ pre.doc { white-space: pre-wrap; font: 14px/1.6 system-ui, sans-serif; backgroun
 .hud .tile.clock b { background: linear-gradient(90deg, #67e8f9, #a78bfa); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .city + .card, .view-toggle + .city { margin-top: 0; }
 @media (max-width: 760px) { .city3d-panel { position: static; width: auto; max-width: none; margin: 0; border-radius: 0; } .hud { display: none; } }
+header.top .nav { align-items: center; }
+header.top .nav a.active { background: rgba(148,163,184,.16); color: #fff; }
+header.top .nav a.home3d { margin-right: 8px; padding: 8px 16px; font-weight: 700; color: #04121c; background: linear-gradient(135deg, #22d3ee, #a78bfa); box-shadow: 0 6px 20px rgba(34,211,238,.3); }
+header.top .nav a.home3d:hover { color: #04121c; filter: brightness(1.08); }
+header.top .nav a.home3d.active { box-shadow: 0 0 0 2px rgba(255,255,255,.35), 0 6px 20px rgba(34,211,238,.35); }
