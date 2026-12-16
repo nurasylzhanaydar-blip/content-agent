@@ -17,7 +17,7 @@
 
 ## Іске қосу
 
-Node.js 22 керек.
+Node.js 22.13 немесе жаңасы керек (дерекқор Node.js-ке кіріктірілген, Visual Studio керек емес).
 
 ```bash
 npm install

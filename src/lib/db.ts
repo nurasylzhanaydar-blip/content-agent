@@ -1,18 +1,17 @@
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-const globalForDb = globalThis as unknown as { db?: Database.Database };
+// Built into Node.js (22.13+), so nothing has to be compiled on install.
+const globalForDb = globalThis as unknown as { db?: DatabaseSync };
 
-export const db =
-  globalForDb.db ?? new Database(path.join(DATA_DIR, "content-agent.db"));
+export const db = globalForDb.db ?? new DatabaseSync(path.join(DATA_DIR, "content-agent.db"));
 globalForDb.db = db;
 
-db.pragma("journal_mode = WAL");
-db.pragma("foreign_keys = ON");
+db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS brands (
@@ -115,44 +114,59 @@ export type ContentPlan = {
   created_at: string;
 };
 
+// node:sqlite returns rows with a null prototype; React needs plain objects to pass them to client components.
+function plain<T>(row: unknown): T {
+  return { ...(row as object) } as T;
+}
+function plainAll<T>(rows: unknown[]): T[] {
+  return rows.map((r) => plain<T>(r));
+}
+function plainOne<T>(row: unknown): T | undefined {
+  return row === undefined ? undefined : plain<T>(row);
+}
+
 export function getBrands(): Brand[] {
-  return db.prepare("SELECT * FROM brands ORDER BY name").all() as Brand[];
+  return plainAll<Brand>(db.prepare("SELECT * FROM brands ORDER BY name").all());
 }
 
 export function getBrand(id: number): Brand | undefined {
-  return db.prepare("SELECT * FROM brands WHERE id = ?").get(id) as Brand | undefined;
+  return plainOne<Brand>(db.prepare("SELECT * FROM brands WHERE id = ?").get(id));
 }
 
 export function getPosts(brandId: number, limit = 50): Post[] {
-  return db
-    .prepare("SELECT * FROM posts WHERE brand_id = ? ORDER BY created_at DESC, id DESC LIMIT ?")
-    .all(brandId, limit) as Post[];
+  return plainAll<Post>(
+    db.prepare("SELECT * FROM posts WHERE brand_id = ? ORDER BY created_at DESC, id DESC LIMIT ?").all(brandId, limit),
+  );
 }
 
 export function getPendingReview(): (Post & { brand_name: string })[] {
-  return db
-    .prepare(
-      `SELECT p.*, b.name AS brand_name FROM posts p JOIN brands b ON b.id = p.brand_id
-       WHERE p.status = 'draft' ORDER BY p.scheduled_at IS NULL, p.scheduled_at, p.id LIMIT 100`,
-    )
-    .all() as (Post & { brand_name: string })[];
+  return plainAll<Post & { brand_name: string }>(
+    db
+      .prepare(
+        `SELECT p.*, b.name AS brand_name FROM posts p JOIN brands b ON b.id = p.brand_id
+         WHERE p.status = 'draft' ORDER BY p.scheduled_at IS NULL, p.scheduled_at, p.id LIMIT 100`,
+      )
+      .all(),
+  );
 }
 
 export function getLatestPlan(brandId: number): ContentPlan | undefined {
-  return db
-    .prepare("SELECT * FROM content_plans WHERE brand_id = ? ORDER BY id DESC LIMIT 1")
-    .get(brandId) as ContentPlan | undefined;
+  return plainOne<ContentPlan>(
+    db.prepare("SELECT * FROM content_plans WHERE brand_id = ? ORDER BY id DESC LIMIT 1").get(brandId),
+  );
 }
 
-export function getRecentRuns(limit = 10) {
-  return db.prepare("SELECT * FROM runs ORDER BY id DESC LIMIT ?").all(limit) as {
-    id: number;
-    kind: string;
-    brand_id: number | null;
-    ok: number;
-    message: string;
-    created_at: string;
-  }[];
+export type Run = {
+  id: number;
+  kind: string;
+  brand_id: number | null;
+  ok: number;
+  message: string;
+  created_at: string;
+};
+
+export function getRecentRuns(limit = 10): Run[] {
+  return plainAll<Run>(db.prepare("SELECT * FROM runs ORDER BY id DESC LIMIT ?").all(limit));
 }
 
 export function logRun(kind: string, brandId: number | null, ok: boolean, message: string) {
