@@ -1,6 +1,7 @@
 /** Time helpers. All schedule times are stored as local wall-clock strings "YYYY-MM-DD HH:MM" in TZ. */
 
-export const TIME_ZONE = process.env.TZ || "Asia/Almaty";
+// The office computer's own time zone, unless TZ is set.
+export const TIME_ZONE = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Almaty";
 
 export function localDate(d = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(d); // YYYY-MM-DD
@@ -39,4 +40,10 @@ export function nightShiftTime(): string {
     return `${cron[1].padStart(2, "0")}:${cron[0].padStart(2, "0")}`;
   }
   return "02:00";
+}
+
+/** Time of the daily report, "HH:MM". Default 21:00. */
+export function reportTime(): string {
+  const t = process.env.REPORT_TIME?.trim();
+  return t && /^\d{1,2}:\d{2}$/.test(t) ? t.padStart(5, "0") : "21:00";
 }

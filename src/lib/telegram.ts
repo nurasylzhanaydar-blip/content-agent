@@ -38,3 +38,27 @@ export async function publishToTelegram(chatId: string, text: string, image: str
   }
   await call("sendMessage", { chat_id: chatId, text, link_preview_options: { is_disabled: true } });
 }
+
+/** Low-level Bot API call with an explicit bot token (for per-brand support bots). */
+export async function botCall<T = unknown>(token: string, method: string, body: Record<string, unknown>, timeoutMs = 30_000): Promise<T> {
+  const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const json = (await res.json()) as { ok: boolean; result?: T; description?: string };
+  if (!json.ok) throw new Error(`Telegram: ${json.description ?? res.status}`);
+  return json.result as T;
+}
+
+/** Sends a message to the owner (OWNER_TELEGRAM_CHAT_ID) through the main bot. Long text is split. */
+export async function notifyOwner(text: string): Promise<boolean> {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const chat = process.env.OWNER_TELEGRAM_CHAT_ID;
+  if (!token || !chat) return false;
+  for (let i = 0; i < text.length; i += 4000) {
+    await botCall(token, "sendMessage", { chat_id: chat, text: text.slice(i, i + 4000), link_preview_options: { is_disabled: true } });
+  }
+  return true;
+}

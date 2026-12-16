@@ -71,6 +71,99 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 `);
 
+// --- Office: tasks, support, video, documents, reports ---
+db.exec(`
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  type TEXT NOT NULL,
+  dept TEXT NOT NULL,
+  title TEXT NOT NULL,
+  params_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'done', 'failed')),
+  agent TEXT,
+  result TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'auto',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS tasks_status_idx ON tasks(status, id);
+
+CREATE TABLE IF NOT EXISTS support_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  brand_id INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+  chat_id TEXT NOT NULL,
+  user_name TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL CHECK (role IN ('client', 'agent', 'human')),
+  text TEXT NOT NULL,
+  needs_human INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS support_chat_idx ON support_messages(brand_id, chat_id, id);
+
+CREATE TABLE IF NOT EXISTS videos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'working', 'done', 'failed')),
+  title TEXT NOT NULL DEFAULT '',
+  caption TEXT NOT NULL DEFAULT '',
+  clip_file TEXT,
+  srt_file TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  error TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  finished_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  file TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'working', 'done', 'failed')),
+  doc_type TEXT NOT NULL DEFAULT '',
+  doc_date TEXT NOT NULL DEFAULT '',
+  counterparty TEXT NOT NULL DEFAULT '',
+  amount REAL,
+  currency TEXT NOT NULL DEFAULT 'KZT',
+  direction TEXT NOT NULL DEFAULT 'expense' CHECK (direction IN ('expense', 'income')),
+  category TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  error TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  day TEXT NOT NULL UNIQUE,
+  body TEXT NOT NULL,
+  sent INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`);
+
+/** Adds a column to an existing table when an older database does not have it yet. */
+function addColumn(table: string, column: string, ddl: string) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as { name: string }[];
+  if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+}
+addColumn("brands", "knowledge", "TEXT NOT NULL DEFAULT ''");
+addColumn("brands", "support_enabled", "INTEGER NOT NULL DEFAULT 0");
+addColumn("brands", "support_bot_token", "TEXT NOT NULL DEFAULT ''");
+addColumn("brands", "support_offset", "INTEGER NOT NULL DEFAULT 0");
+
+export function all<T>(sql: string, ...params: (string | number | null)[]): T[] {
+  return plainAll<T>(db.prepare(sql).all(...params));
+}
+export function one<T>(sql: string, ...params: (string | number | null)[]): T | undefined {
+  return plainOne<T>(db.prepare(sql).get(...params));
+}
+
 export type Brand = {
   id: number;
   name: string;
@@ -85,6 +178,10 @@ export type Brand = {
   autopilot_post_time: string;
   autopilot_images: number;
   telegram_chat_id: string;
+  knowledge: string;
+  support_enabled: number;
+  support_bot_token: string;
+  support_offset: number;
   created_at: string;
 };
 

@@ -2,6 +2,7 @@ import { db, getBrands, getRecentTopics, insertPost, logRun, type Brand, type Po
 import { generatePosts } from "./ai";
 import { generateImage } from "./images";
 import { publishToTelegram } from "./telegram";
+import { withAgent } from "./agents";
 import { addHours, localNow, tomorrowLocalDate } from "./time";
 
 function list(csv: string): string[] {
@@ -77,7 +78,7 @@ export async function runNightShift() {
   try {
     for (const brand of getBrands().filter((b) => b.autopilot_enabled)) {
       try {
-        const n = await runAutopilotForBrand(brand);
+        const n = await withAgent("night", `${brand.name}: ертеңгі посттар`, () => runAutopilotForBrand(brand));
         logRun("autopilot", brand.id, true, `${brand.name}: ${n} пост дайындалды`);
       } catch (e) {
         logRun("autopilot", brand.id, false, `${brand.name}: ${String(e)}`);
@@ -118,7 +119,9 @@ export async function publishDuePosts() {
         .run(post.id);
       if (claimed.changes === 0) continue;
       try {
-        await publishToTelegram(post.telegram_chat_id, fullText(post), post.image_path);
+        await withAgent("publisher", `Пост #${post.id}`, () =>
+          publishToTelegram(post.telegram_chat_id, fullText(post), post.image_path),
+        );
         logRun("publish", post.brand_id, true, `Пост #${post.id} Telegram-ға жарияланды`);
       } catch (e) {
         db.prepare("UPDATE posts SET status = 'failed', error = ? WHERE id = ?").run(String(e), post.id);

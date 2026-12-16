@@ -8,6 +8,8 @@ import { generateImage } from "@/lib/images";
 import { fullText, runAutopilotForBrand } from "@/lib/autopilot";
 import { publishToTelegram } from "@/lib/telegram";
 import { requireAuth, signIn, signOut } from "@/lib/auth";
+import { enqueue, headAgent, sendDailyReport } from "@/lib/office";
+import { humanReply } from "@/lib/support";
 
 export type ActionState = { error?: string; ok?: string };
 
@@ -64,6 +66,9 @@ export async function saveBrandAction(_: ActionState, form: FormData): Promise<A
     autopilot_post_time: time,
     autopilot_images: form.get("autopilot_images") ? 1 : 0,
     telegram_chat_id: str(form, "telegram_chat_id", 100),
+    knowledge: str(form, "knowledge", 20000),
+    support_enabled: form.get("support_enabled") ? 1 : 0,
+    support_bot_token: str(form, "support_bot_token", 200),
   };
 
   const rawId = form.get("brand_id");
@@ -73,7 +78,8 @@ export async function saveBrandAction(_: ActionState, form: FormData): Promise<A
       `UPDATE brands SET name=@name, description=@description, audience=@audience, tone=@tone, topics=@topics,
         languages=@languages, platforms=@platforms, autopilot_enabled=@autopilot_enabled,
         autopilot_posts_per_day=@autopilot_posts_per_day, autopilot_post_time=@autopilot_post_time,
-        autopilot_images=@autopilot_images, telegram_chat_id=@telegram_chat_id WHERE id=@id`,
+        autopilot_images=@autopilot_images, telegram_chat_id=@telegram_chat_id, knowledge=@knowledge,
+        support_enabled=@support_enabled, support_bot_token=@support_bot_token WHERE id=@id`,
     ).run({ ...values, id });
     revalidatePath(`/brands/${id}`);
     revalidatePath("/");
@@ -82,9 +88,11 @@ export async function saveBrandAction(_: ActionState, form: FormData): Promise<A
   const r = db
     .prepare(
       `INSERT INTO brands (name, description, audience, tone, topics, languages, platforms, autopilot_enabled,
-        autopilot_posts_per_day, autopilot_post_time, autopilot_images, telegram_chat_id)
+        autopilot_posts_per_day, autopilot_post_time, autopilot_images, telegram_chat_id, knowledge,
+        support_enabled, support_bot_token)
        VALUES (@name, @description, @audience, @tone, @topics, @languages, @platforms, @autopilot_enabled,
-        @autopilot_posts_per_day, @autopilot_post_time, @autopilot_images, @telegram_chat_id)`,
+        @autopilot_posts_per_day, @autopilot_post_time, @autopilot_images, @telegram_chat_id, @knowledge,
+        @support_enabled, @support_bot_token)`,
     )
     .run(values);
   redirect(`/brands/${r.lastInsertRowid}`);
@@ -230,4 +238,54 @@ export async function deleteBrandAction(form: FormData) {
   const id = brandIdOf(form);
   db.prepare("DELETE FROM brands WHERE id = ?").run(id);
   redirect("/");
+}
+
+export async function headAgentAction(_: ActionState, form: FormData): Promise<ActionState> {
+  await requireAuth();
+  const text = str(form, "instruction", 3000);
+  if (!text) return { error: "Тапсырманы жазыңыз." };
+  try {
+    return { ok: await headAgent(text) };
+  } catch (e) {
+    return { error: errorText(e) };
+  }
+}
+
+export async function writeDocumentAction(_: ActionState, form: FormData): Promise<ActionState> {
+  await requireAuth();
+  const brief = str(form, "brief", 5000);
+  if (!brief) return { error: "Қандай құжат керек екенін жазыңыз." };
+  const brandId = Number(form.get("brand_id")) || undefined;
+  enqueue("document_write", `Құжат: ${brief.slice(0, 80)}`, { brief, brand_id: brandId }, "owner");
+  revalidatePath("/docs");
+  return { ok: "Іс жүргізушіге берілді. Дайын болғанда осы бетте және office/documents қалтасында пайда болады." };
+}
+
+export async function humanReplyAction(_: ActionState, form: FormData): Promise<ActionState> {
+  await requireAuth();
+  const text = str(form, "text", 4000);
+  if (!text) return { error: "Жауапты жазыңыз." };
+  try {
+    await humanReply(Number(form.get("brand_id")), str(form, "chat_id", 50), text);
+    revalidatePath("/support");
+    return { ok: "Жіберілді." };
+  } catch (e) {
+    return { error: errorText(e) };
+  }
+}
+
+export async function sendReportAction(_: ActionState): Promise<ActionState> {
+  await requireAuth();
+  await sendDailyReport();
+  return { ok: process.env.OWNER_TELEGRAM_CHAT_ID ? "Есеп Telegram-ға жіберілді." : "Есеп жасалды. Telegram-ға жіберу үшін .env файлына OWNER_TELEGRAM_CHAT_ID жазыңыз." };
+}
+
+/** Puts a failed video or document back in the queue. */
+export async function retryAction(form: FormData) {
+  await requireAuth();
+  const id = Number(form.get("id"));
+  const kind = str(form, "kind");
+  if (kind === "video") db.prepare("UPDATE videos SET status = 'queued', error = NULL WHERE id = ? AND status = 'failed'").run(id);
+  if (kind === "doc") db.prepare("UPDATE ledger SET status = 'queued', error = NULL WHERE id = ? AND status = 'failed'").run(id);
+  revalidatePath(kind === "video" ? "/video" : "/docs");
 }

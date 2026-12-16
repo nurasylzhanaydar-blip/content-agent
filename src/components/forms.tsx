@@ -78,6 +78,18 @@ export function BrandForm({ brand }: { brand?: Brand }) {
       <label>Telegram арнасы (мысалы @mychannel). Бот арнада әкімші болуы керек.</label>
       <input type="text" name="telegram_chat_id" defaultValue={brand?.telegram_chat_id} placeholder="@mychannel" />
 
+      <h2 style={{ marginTop: 24 }}>💬 Клиенттер бөлімі</h2>
+      <p className="muted">
+        @BotFather арқылы жаңа бот ашып, токенін осында қойыңыз. Бот клиенттерге тәулік бойы өзі жауап береді, тек төмендегі білім базасындағы мәліметтерді қолданады.
+      </p>
+      <div className="checks">
+        <label><input type="checkbox" name="support_enabled" defaultChecked={Boolean(brand?.support_enabled)} /> Клиенттерге жауап беру қосулы</label>
+      </div>
+      <label>Клиенттер ботының токені</label>
+      <input type="password" name="support_bot_token" defaultValue={brand?.support_bot_token} placeholder="123456:ABC..." autoComplete="off" />
+      <label>Білім базасы: бағалар, жұмыс уақыты, мекенжай, жеткізу, жиі сұрақтар</label>
+      <textarea name="knowledge" defaultValue={brand?.knowledge} style={{ minHeight: 160 }} placeholder={"Жұмыс уақыты: 09:00-20:00, демалыссыз\nМекенжай: ...\nБағалар: ...\nЖеткізу: ..."} />
+
       <div style={{ marginTop: 16 }}>
         <button type="submit" disabled={pending}>{pending ? "Сақталуда..." : "Сақтау"}</button>
       </div>

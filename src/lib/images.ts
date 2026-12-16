@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { withAgent } from "./agents";
 
 export const IMAGE_DIR = path.join(process.cwd(), "data", "images");
 
@@ -36,7 +37,12 @@ async function generatePollinations(prompt: string): Promise<string> {
  * Generates a square image for a post and stores it under data/images.
  * Returns the file name, or null when no image provider is configured.
  */
-export async function generateImage(prompt: string): Promise<string | null> {
+export function generateImage(prompt: string): Promise<string | null> {
+  if (imageProvider() === "none") return Promise.resolve(null);
+  return withAgent("artist", prompt.slice(0, 80), () => generateImageRaw(prompt));
+}
+
+async function generateImageRaw(prompt: string): Promise<string | null> {
   const provider = imageProvider();
   if (provider === "none") return null;
   if (provider === "pollinations") return generatePollinations(prompt);

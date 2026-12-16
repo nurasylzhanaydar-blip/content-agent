@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { Brand } from "./db";
+import { withAgent } from "./agents";
 
 const CLAUDE_MODEL = "claude-opus-5-5";
 // Free tier in Google AI Studio. "gemini-flash-latest" always points to the current Flash model.
@@ -123,6 +124,24 @@ async function parse<T extends z.ZodType>(schema: T, prompt: string, maxTokens =
   return response.parsed_output as z.infer<T>;
 }
 
+async function readGeminiJson<T extends z.ZodType>(schema: T, res: Response): Promise<z.infer<T>> {
+  const json = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+  };
+  const cand = json.candidates?.[0];
+  if (cand?.finishReason === "MAX_TOKENS") throw new Error("Жауап тым ұзын болып кетті.");
+  const text = cand?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+  let data: unknown;
+  try {
+    data = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+  } catch {
+    throw new Error("Модель жауабын оқу мүмкін болмады. Қайталап көріңіз.");
+  }
+  const parsed = schema.safeParse(data);
+  if (!parsed.success) throw new Error("Модель жауабы күтілген форматта емес. Қайталап көріңіз.");
+  return parsed.data;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -188,24 +207,10 @@ async function parseGemini<T extends z.ZodType>(schema: T, prompt: string, maxTo
     generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxTokens },
   });
   const res = await callGemini(key, body);
-  const json = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
-  };
-  const cand = json.candidates?.[0];
-  if (cand?.finishReason === "MAX_TOKENS") throw new Error("Жауап тым ұзын болып кетті. Аз пост сұраңыз.");
-  const text = cand?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
-  let data: unknown;
-  try {
-    data = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));
-  } catch {
-    throw new Error("Модель жауабын оқу мүмкін болмады. Қайталап көріңіз.");
-  }
-  const parsed = schema.safeParse(data);
-  if (!parsed.success) throw new Error("Модель жауабы күтілген форматта емес. Қайталап көріңіз.");
-  return parsed.data;
+  return readGeminiJson(schema, res);
 }
 
-export async function generatePosts(opts: {
+async function generatePostsRaw(opts: {
   brand: Brand;
   platform: string;
   language: string;
@@ -228,7 +233,7 @@ Each post must have a different angle (e.g. useful tip, story, behind the scenes
   return out.posts.slice(0, count);
 }
 
-export async function generatePlan(opts: {
+async function generatePlanRaw(opts: {
   brand: Brand;
   days: number;
   language: string;
@@ -247,4 +252,75 @@ ${goal ? `Goal for this period: ${goal}` : ""}
 Mix formats and rubrics, avoid repeating the same type of post two days in a row, and include at most one sales post out of every four. One item per platform per day is enough; skip platforms on some days if that makes the plan more realistic.`;
   const out = await parse(PlanSchema, prompt, 32000);
   return out.items;
+}
+
+export function generatePosts(opts: Parameters<typeof generatePostsRaw>[0]) {
+  return withAgent("writer", `${opts.brand.name}: ${opts.count} пост (${PLATFORM_NAMES[opts.platform] ?? opts.platform})`, () =>
+    generatePostsRaw(opts),
+  );
+}
+
+export function generatePlan(opts: Parameters<typeof generatePlanRaw>[0]) {
+  return withAgent("planner", `${opts.brand.name}: ${opts.days} күндік жоспар`, () => generatePlanRaw(opts));
+}
+
+/** Structured answer from the active text model, for any agent. */
+export function askJson<T extends z.ZodType>(schema: T, prompt: string, maxTokens = 16000) {
+  return parse(schema, prompt, maxTokens);
+}
+
+/**
+ * Structured answer about a file (PDF, image, audio). Gemini reads all of these;
+ * Claude reads PDF and images only.
+ */
+export async function askJsonAboutFile<T extends z.ZodType>(
+  schema: T,
+  prompt: string,
+  file: { data: Buffer; mime: string },
+  maxTokens = 16000,
+): Promise<z.infer<T>> {
+  const isAudio = file.mime.startsWith("audio/") || file.mime.startsWith("video/");
+  const useGemini = process.env.GEMINI_API_KEY && (aiProvider() === "gemini" || isAudio);
+  if (useGemini) {
+    const body = JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { inline_data: { mime_type: file.mime, data: file.data.toString("base64") } },
+            { text: `${prompt}\n\nReturn only JSON matching this JSON Schema:\n${JSON.stringify(z.toJSONSchema(schema))}` },
+          ],
+        },
+      ],
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: maxTokens },
+    });
+    const res = await callGemini(process.env.GEMINI_API_KEY!, body);
+    return readGeminiJson(schema, res);
+  }
+  if (isAudio) throw new Error("Аудио мен видеоны оқу үшін .env файлына GEMINI_API_KEY (тегін) керек.");
+  if (aiProvider() !== "claude") throw new Error("ИИ кілті орнатылмаған.");
+  const block =
+    file.mime === "application/pdf"
+      ? ({ type: "document", source: { type: "base64", media_type: "application/pdf", data: file.data.toString("base64") } } as const)
+      : ({
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: file.mime as "image/jpeg" | "image/png" | "image/webp" | "image/gif",
+            data: file.data.toString("base64"),
+          },
+        } as const);
+  const response = await getClient().beta.messages.parse({
+    model: CLAUDE_MODEL,
+    max_tokens: maxTokens,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "medium", format: betaZodOutputFormat(schema) },
+    system: SYSTEM,
+    messages: [{ role: "user", content: [block, { type: "text", text: prompt }] }],
+  });
+  if (response.stop_reason === "refusal") throw new Error("Модель бұл құжаттан бас тартты.");
+  if (!response.parsed_output) throw new Error("Модель жауабын оқу мүмкін болмады.");
+  return response.parsed_output as z.infer<T>;
 }
