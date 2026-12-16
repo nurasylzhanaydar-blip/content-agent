@@ -75,3 +75,26 @@ header.top .nav a:hover { background: var(--bg); text-decoration: none; }
 .bubble.agent { background: #d1fae5; align-self: flex-end; }
 .bubble.human { background: #dbeafe; align-self: flex-end; }
 pre.doc { white-space: pre-wrap; font: 14px/1.6 system-ui, sans-serif; background: #fafaf8; border: 1px solid var(--line); border-radius: 10px; padding: 16px; max-height: 500px; overflow: auto; }
+
+/* --- 3D city --- */
+.city3d-wrap { position: relative; border-radius: 18px; overflow: hidden; background: #0b1622; }
+.city3d { width: 100%; height: min(78vh, 720px); min-height: 480px; position: relative; }
+.city3d canvas { display: block; }
+.city3d-labels { position: absolute; inset: 0; }
+.city3d-dept { cursor: pointer; text-align: center; padding: 6px 10px; border-radius: 10px; background: rgba(8, 20, 32, .78); border: 1px solid rgba(255,255,255,.18); color: #f1f5f9; font-size: 13px; max-width: 230px; }
+.city3d-dept b { display: block; }
+.city3d-dept small { display: block; color: #9fb4c2; font-size: 11px; margin-top: 2px; }
+.city3d-dept .busy, .city3d-panel .busy { color: #34d399; font-size: 12px; font-weight: 600; }
+.city3d-agent { font-size: 11px; color: #e2e8f0; background: rgba(8, 20, 32, .6); padding: 1px 6px; border-radius: 6px; white-space: nowrap; pointer-events: none; text-align: center; }
+.city3d-agent small { display: block; color: #a7f3d0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.city3d-agent.working { background: rgba(6, 78, 59, .85); }
+.city3d-agent.error { background: rgba(127, 29, 29, .85); }
+.city3d-panel { position: absolute; top: 16px; right: 16px; width: 290px; max-width: calc(100% - 32px); padding: 16px; border-radius: 14px; color: #e8f1f5; background: rgba(8, 20, 32, .82); border: 1px solid rgba(250, 204, 21, .45); backdrop-filter: blur(6px); }
+.city3d-panel h3 { margin: 0 0 4px; }
+.city3d-panel .about { font-size: 12px; color: #a9c1cc; margin: 0 0 10px; }
+.city3d-panel textarea { background: rgba(0,0,0,.3); color: #fff; border-color: rgba(255,255,255,.25); min-height: 80px; }
+.city3d-panel .reply { background: rgba(0,0,0,.3); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 14px; white-space: pre-wrap; max-height: 180px; overflow: auto; }
+.view-toggle { position: absolute; top: 16px; left: 16px; display: flex; gap: 6px; z-index: 2; }
+.view-toggle button.ghost { background: rgba(8,20,32,.7); color: #e2e8f0; border-color: rgba(255,255,255,.3); }
+.city + .card, .view-toggle + .city { margin-top: 0; }
+@media (max-width: 760px) { .city3d-panel { position: static; width: auto; max-width: none; margin: 0; border-radius: 0; } }

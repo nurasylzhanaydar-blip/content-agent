@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { headAgentAction, sendReportAction, type ActionState } from "@/app/actions";
 import type { AgentDef, AgentStatus, Dept } from "@/lib/agents";
 
@@ -11,6 +13,10 @@ type Office = {
   tasks: { id: number; title: string; status: string; agent: string | null; result: string; created_at: string }[];
   stats: Record<Dept, string>;
 };
+
+const City3D = dynamic(() => import("./City3D"), { ssr: false, loading: () => <div className="city3d" /> });
+
+const HREF: Record<Dept, string> = { hq: "/", content: "/content", support: "/support", video: "/video", docs: "/docs" };
 
 const TASK_STATUS: Record<string, string> = { queued: "⏳ кезекте", running: "⚙️ жұмыста", done: "✅ дайын", failed: "❌ қате" };
 
@@ -41,6 +47,9 @@ export default function OfficeMap() {
   const [office, setOffice] = useState<Office | null>(null);
   const [state, action, pending] = useActionState<ActionState, FormData>(headAgentAction, {});
   const [rState, rAction, rPending] = useActionState<ActionState, FormData>(sendReportAction, {});
+  const [view, setView] = useState<"3d" | "2d">("3d");
+  const router = useRouter();
+  const onSelect = useCallback((d: Dept) => d !== "hq" && router.push(HREF[d]), [router]);
 
   useEffect(() => {
     let alive = true;
@@ -61,8 +70,52 @@ export default function OfficeMap() {
   if (!office) return <p className="muted">Кеңсе жүктелуде...</p>;
   const baiterek = office.status["baiterek"];
 
+  const command = (
+    <>
+      <form action={action}>
+        <textarea name="instruction" placeholder="Мысалы: ертеңге Instagram-ға 3 пост дайында және серіктестерге коммерциялық ұсыныс жаз" />
+        <div className="row" style={{ marginTop: 8 }}>
+          <button type="submit" disabled={pending}>{pending ? "Бәйтерек ойлануда..." : "Тапсырма беру"}</button>
+        </div>
+      </form>
+      {(state.ok || state.error) && <div className="reply">{state.error ? "⚠️ " + state.error : state.ok}</div>}
+      <div className="stat">{office.stats.hq}</div>
+      <form action={rAction} style={{ marginTop: 12 }}>
+        <button type="submit" className="ghost" disabled={rPending} style={{ color: "#facc15", borderColor: "#facc15" }}>
+          {rPending ? "Жасалуда..." : "📊 Есепті қазір алу"}
+        </button>
+        {(rState.ok || rState.error) && <div className="stat">{rState.ok ?? rState.error}</div>}
+      </form>
+    </>
+  );
+
+  const toggle = (
+    <div className="view-toggle">
+      <button className={view === "3d" ? "" : "ghost"} onClick={() => setView("3d")} type="button">3D қала</button>
+      <button className={view === "2d" ? "" : "ghost"} onClick={() => setView("2d")} type="button">Жоспар</button>
+    </div>
+  );
+
+  if (view === "3d") {
+    return (
+      <>
+        <div className="city3d-wrap">
+          <City3D data={office} onSelect={onSelect} />
+          {toggle}
+          <div className="city3d-panel hq">
+            <h3>🗼 Бәйтерек {baiterek?.state === "working" && <span className="busy">● ойлануда</span>}</h3>
+            <p className="about">Бас агент. Тапсырманы жазыңыз, ол бөлімдерге таратады. Ғимаратты бассаңыз, бөлімі ашылады.</p>
+            {command}
+          </div>
+        </div>
+        <TaskFeed office={office} />
+      </>
+    );
+  }
+
   return (
     <>
+      {toggle}
       <div className="city">
         <div className="city-grid">
           <Building dept="content" office={office} />
@@ -72,20 +125,7 @@ export default function OfficeMap() {
             <div className={`agent ${baiterek?.state ?? "idle"}`} style={{ width: "auto" }}>
               <div className="tower">🗼</div>
             </div>
-            <form action={action}>
-              <textarea name="instruction" placeholder="Мысалы: ертеңге Instagram-ға 3 пост дайында және серіктестерге коммерциялық ұсыныс жаз" />
-              <div className="row" style={{ marginTop: 8 }}>
-                <button type="submit" disabled={pending}>{pending ? "Бәйтерек ойлануда..." : "Тапсырма беру"}</button>
-              </div>
-            </form>
-            {(state.ok || state.error) && <div className="reply">{state.error ? "⚠️ " + state.error : state.ok}</div>}
-            <div className="stat">{office.stats.hq}</div>
-            <form action={rAction} style={{ marginTop: "auto", paddingTop: 12 }}>
-              <button type="submit" className="ghost" disabled={rPending} style={{ color: "#facc15", borderColor: "#facc15" }}>
-                {rPending ? "Жасалуда..." : "📊 Есепті қазір алу"}
-              </button>
-              {(rState.ok || rState.error) && <div className="stat">{rState.ok ?? rState.error}</div>}
-            </form>
+            {command}
           </div>
           <Building dept="support" office={office} />
           <Building dept="video" office={office} />
@@ -93,7 +133,14 @@ export default function OfficeMap() {
         </div>
       </div>
 
-      <section className="card" style={{ marginTop: 20 }}>
+      <TaskFeed office={office} />
+    </>
+  );
+}
+
+function TaskFeed({ office }: { office: Office }) {
+  return (
+    <section className="card" style={{ marginTop: 20 }}>
         <h2>Соңғы тапсырмалар</h2>
         <table className="feed">
           <tbody>
@@ -107,7 +154,6 @@ export default function OfficeMap() {
             {office.tasks.length === 0 && <tr><td className="muted">Әзірге тапсырма жоқ. Бәйтерекке тапсырма беріңіз немесе қалтаға видео/құжат салыңыз.</td></tr>}
           </tbody>
         </table>
-      </section>
-    </>
+    </section>
   );
 }
